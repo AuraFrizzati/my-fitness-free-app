@@ -19,6 +19,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 from supabase import Client, create_client
 
+from mcp_server import configure_mcp, router as mcp_router
+
 # 1. Load environment variables from the .env file (if present)
 load_dotenv()
 
@@ -58,6 +60,16 @@ def get_supabase_client() -> Optional[Client]:
     ):
         return None
     return create_client(SUPABASE_URL, SUPABASE_KEY)
+
+
+# Register the /mcp endpoint and OAuth 2.0 routes for Gemini Custom Connectors
+configure_mcp(
+    secret_key=SECRET_KEY,
+    app_pin=APP_PIN,
+    daily_target=DAILY_CALORIE_TARGET,
+    get_supabase_fn=get_supabase_client,
+)
+app.include_router(mcp_router)
 
 
 def is_authenticated(request: Request) -> bool:

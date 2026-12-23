@@ -1,0 +1,493 @@
+"""
+MCP (Model Context Protocol) server + lightweight OAuth 2.0 (PKCE) for Gemini.
+
+Allows Gemini (web & mobile) to connect via Connectors -> + Custom
+using https://<your-app>.onrender.com/mcp and log/read/delete meals
+protected by your APP_PIN.
+"""
+
+import base64
+import hashlib
+import hmac
+import html
+import os
+import secrets
+from datetime import date
+from typing import Any, Callable, Optional
+
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from supabase import Client
+
+router = APIRouter()
+
+ALLOWED_MEAL_TYPES = ("Breakfast", "Lunch", "Dinner", "Snack")
+ACCESS_TOKEN_MAX_AGE = 60 * 60 * 24 * 30  # 30 days
+REFRESH_TOKEN_MAX_AGE = 60 * 60 * 24 * 90  # 90 days
+AUTH_CODE_MAX_AGE = 60 * 10  # 10 minutes
+
+# These are configured when register_mcp() is called from main.py
+_secret_key = "dev-secret-change-me"
+_app_pin = "1234"
+_daily_target = 2000
+_get_supabase: Callable[[], Optional[Client]] = lambda: None
+
+
+def configure_mcp(
+    secret_key: str,
+    app_pin: str,
+    daily_target: int,
+    get_supabase_fn: Callable[[], Optional[Client]],
+) -> None:
+    """Bind app configuration and Supabase factory from main.py."""
+    global _secret_key, _app_pin, _daily_target, _get_supabase
+    _secret_key = secret_key
+    _app_pin = app_pin
+    _daily_target = daily_target
+    _get_supabase = get_supabase_fn
+
+
+def _serializer(salt: str) -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(_secret_key, salt=salt)
+
+
+def _get_base_url(request: Request) -> str:
+    """Return the external base URL (respecting Render's X-Forwarded-Proto)."""
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}".rstrip("/")
+
+
+def _verify_pkce_s256(code_verifier: str, code_challenge: str) -> bool:
+    """Verify PKCE S256 challenge."""
+    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    computed = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return hmac.compare_digest(computed, code_challenge)
+
+
+def _verify_bearer_token(request: Request) -> bool:
+    """Return True if Authorization: Bearer <token> is valid."""
+    auth_header = request.headers.get("authorization", "")
+    if not auth_header.lower().startswith("bearer "):
+        return False
+    token = auth_header[7:].strip()
+    if not token:
+        return False
+    try:
+        data = _serializer("mcp-access-token").loads(token, max_age=ACCESS_TOKEN_MAX_AGE)
+        return data.get("scope") == "meals"
+    except (BadSignature, SignatureExpired):
+        return False
+
+
+# ---------------------------------------------------------------------------
+# OAuth 2.0 Discovery & Dynamic Client Registration (MCP Auth Spec)
+# ---------------------------------------------------------------------------
+
+@router.get("/.well-known/oauth-protected-resource")
+@router.get("/.well-known/oauth-protected-resource/mcp")
+def oauth_protected_resource(request: Request):
+    base = _get_base_url(request)
+    return {
+        "resource": f"{base}/mcp",
+        "authorization_servers": [base],
+        "scopes_supported": ["meals"],
+        "bearer_methods_supported": ["header"],
+    }
+
+
+@router.get("/.well-known/oauth-authorization-server")
+def oauth_authorization_server(request: Request):
+    base = _get_base_url(request)
+    return {
+        "issuer": base,
+        "authorization_endpoint": f"{base}/oauth/authorize",
+        "token_endpoint": f"{base}/oauth/token",
+        "registration_endpoint": f"{base}/oauth/register",
+        "scopes_supported": ["meals"],
+        "response_types_supported": ["code"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "code_challenge_methods_supported": ["S256"],
+        "token_endpoint_auth_methods_supported": [
+            "none",
+            "client_secret_post",
+            "client_secret_basic",
+        ],
+    }
+
+
+@router.post("/oauth/register")
+async def oauth_register(request: Request):
+    """Dynamic Client Registration (RFC 7591) for clients like Gemini."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    client_id = f"mcp-{secrets.token_hex(8)}"
+    return JSONResponse(
+        status_code=201,
+        content={
+            "client_id": client_id,
+            "client_name": body.get("client_name", "Gemini Custom Connector"),
+            "redirect_uris": body.get("redirect_uris", []),
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "none",
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# OAuth 2.0 Authorization & Token Endpoints (Gated by APP_PIN)
+# ---------------------------------------------------------------------------
+
+def _render_authorize_page(
+    client_id: str,
+    redirect_uri: str,
+    state: str,
+    code_challenge: str,
+    code_challenge_method: str,
+    error: str = "",
+) -> HTMLResponse:
+    err_html = (
+        f'<div class="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 ring-1 ring-rose-200">{html.escape(error)}</div>'
+        if error
+        else ""
+    )
+    page = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Authorize Calorie Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+  <div class="mx-auto max-w-md px-4 pt-12">
+    <div class="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+      <div class="mb-5 text-center">
+        <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-2xl">🥗</div>
+        <h1 class="text-xl font-bold text-slate-900">Connect Gemini</h1>
+        <p class="mt-1 text-sm text-slate-500">Enter your PIN to allow Gemini to view and log your meals.</p>
+      </div>
+      {err_html}
+      <form action="/oauth/authorize" method="post" class="space-y-4">
+        <input type="hidden" name="client_id" value="{html.escape(client_id)}" />
+        <input type="hidden" name="redirect_uri" value="{html.escape(redirect_uri)}" />
+        <input type="hidden" name="state" value="{html.escape(state)}" />
+        <input type="hidden" name="code_challenge" value="{html.escape(code_challenge)}" />
+        <input type="hidden" name="code_challenge_method" value="{html.escape(code_challenge_method)}" />
+        <input
+          name="pin"
+          type="password"
+          inputmode="numeric"
+          required
+          autofocus
+          placeholder="••••"
+          class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-center text-2xl tracking-[0.4em] outline-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
+        />
+        <button
+          type="submit"
+          class="w-full rounded-2xl bg-emerald-600 px-4 py-3.5 text-base font-semibold text-white shadow-sm hover:bg-emerald-700"
+        >
+          Authorize Access
+        </button>
+      </form>
+    </div>
+  </div>
+</body>
+</html>"""
+    return HTMLResponse(page)
+
+
+@router.get("/oauth/authorize")
+def oauth_authorize_get(
+    client_id: str = "",
+    redirect_uri: str = "",
+    state: str = "",
+    code_challenge: str = "",
+    code_challenge_method: str = "S256",
+):
+    if not redirect_uri:
+        return JSONResponse({"error": "invalid_request", "error_description": "Missing redirect_uri"}, status_code=400)
+    return _render_authorize_page(client_id, redirect_uri, state, code_challenge, code_challenge_method)
+
+
+@router.post("/oauth/authorize")
+def oauth_authorize_post(
+    pin: str = Form(...),
+    client_id: str = Form(""),
+    redirect_uri: str = Form(...),
+    state: str = Form(""),
+    code_challenge: str = Form(""),
+    code_challenge_method: str = Form("S256"),
+):
+    if not hmac.compare_digest(pin.strip(), _app_pin):
+        return _render_authorize_page(
+            client_id, redirect_uri, state, code_challenge, code_challenge_method,
+            error="Incorrect PIN. Please try again.",
+        )
+
+    code = _serializer("mcp-auth-code").dumps(
+        {
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "code_challenge": code_challenge,
+            "code_challenge_method": code_challenge_method,
+        }
+    )
+    sep = "&" if "?" in redirect_uri else "?"
+    target = f"{redirect_uri}{sep}code={code}"
+    if state:
+        target += f"&state={state}"
+    return RedirectResponse(url=target, status_code=303)
+
+
+@router.post("/oauth/token")
+async def oauth_token(request: Request):
+    form = await request.form()
+    grant_type = str(form.get("grant_type", ""))
+
+    if grant_type == "authorization_code":
+        code = str(form.get("code", ""))
+        redirect_uri = str(form.get("redirect_uri", ""))
+        code_verifier = str(form.get("code_verifier", ""))
+
+        try:
+            payload = _serializer("mcp-auth-code").loads(code, max_age=AUTH_CODE_MAX_AGE)
+        except (BadSignature, SignatureExpired):
+            return JSONResponse({"error": "invalid_grant", "error_description": "Invalid or expired code"}, status_code=400)
+
+        if payload.get("redirect_uri") and redirect_uri and payload["redirect_uri"] != redirect_uri:
+            return JSONResponse({"error": "invalid_grant", "error_description": "redirect_uri mismatch"}, status_code=400)
+
+        challenge = payload.get("code_challenge", "")
+        if challenge:
+            if not code_verifier or not _verify_pkce_s256(code_verifier, challenge):
+                return JSONResponse({"error": "invalid_grant", "error_description": "PKCE verification failed"}, status_code=400)
+
+    elif grant_type == "refresh_token":
+        refresh_token = str(form.get("refresh_token", ""))
+        try:
+            payload = _serializer("mcp-refresh-token").loads(refresh_token, max_age=REFRESH_TOKEN_MAX_AGE)
+            if payload.get("scope") != "meals":
+                raise BadSignature("bad scope")
+        except (BadSignature, SignatureExpired):
+            return JSONResponse({"error": "invalid_grant", "error_description": "Invalid refresh token"}, status_code=400)
+    else:
+        return JSONResponse({"error": "unsupported_grant_type"}, status_code=400)
+
+    access_token = _serializer("mcp-access-token").dumps({"scope": "meals"})
+    new_refresh_token = _serializer("mcp-refresh-token").dumps({"scope": "meals"})
+    return {
+        "access_token": access_token,
+        "token_type": "Bearer",
+        "expires_in": ACCESS_TOKEN_MAX_AGE,
+        "refresh_token": new_refresh_token,
+        "scope": "meals",
+    }
+
+
+# ---------------------------------------------------------------------------
+# MCP Streamable HTTP Endpoint (/mcp)
+# ---------------------------------------------------------------------------
+
+MCP_TOOLS = [
+    {
+        "name": "log_meal",
+        "description": "Log a meal for today into the Calorie Tracker.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "meal_type": {
+                    "type": "string",
+                    "enum": list(ALLOWED_MEAL_TYPES),
+                    "description": "Meal category: Breakfast, Lunch, Dinner, or Snack.",
+                },
+                "food_name": {
+                    "type": "string",
+                    "description": "Short description of the food or meal.",
+                },
+                "calories": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Total calories (kcal) as an integer.",
+                },
+                "protein": {
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 0,
+                    "description": "Protein in grams (defaults to 0).",
+                },
+            },
+            "required": ["meal_type", "food_name", "calories"],
+        },
+    },
+    {
+        "name": "get_today_meals",
+        "description": "Get today's logged meals, total calories, total protein, and remaining calorie target.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+        },
+    },
+    {
+        "name": "delete_meal",
+        "description": "Delete a logged meal by its numeric ID.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "meal_id": {
+                    "type": "integer",
+                    "description": "The ID of the meal to delete (from get_today_meals).",
+                },
+            },
+            "required": ["meal_id"],
+        },
+    },
+]
+
+
+def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
+    """Execute an MCP tool and return (text_output, is_error)."""
+    supabase = _get_supabase()
+    if supabase is None:
+        return "Supabase is not configured on the server.", True
+
+    today_iso = date.today().isoformat()
+
+    if name == "log_meal":
+        meal_type = str(args.get("meal_type", "")).strip()
+        food_name = str(args.get("food_name", "")).strip()
+        try:
+            calories = int(args.get("calories", -1))
+            protein = round(float(args.get("protein", 0) or 0), 1)
+        except (TypeError, ValueError):
+            return "Invalid calories or protein number.", True
+
+        if meal_type not in ALLOWED_MEAL_TYPES or not food_name or calories < 0 or protein < 0:
+            return f"Invalid arguments. meal_type must be one of {ALLOWED_MEAL_TYPES}, food_name non-empty, calories/protein >= 0.", True
+
+        res = supabase.table("meals").insert(
+            {
+                "date": today_iso,
+                "meal_type": meal_type,
+                "food_name": food_name,
+                "calories": calories,
+                "protein": protein,
+            }
+        ).execute()
+        row = (res.data or [{}])[0]
+        return f"Logged {meal_type}: {food_name} ({calories} kcal, {protein} g protein) [id={row.get('id')}].", False
+
+    if name == "get_today_meals":
+        res = (
+            supabase.table("meals")
+            .select("*")
+            .eq("date", today_iso)
+            .order("id", desc=True)
+            .execute()
+        )
+        meals = res.data or []
+        total_cal = sum(int(m.get("calories") or 0) for m in meals)
+        total_prot = round(sum(float(m.get("protein") or 0) for m in meals), 1)
+        remaining = _daily_target - total_cal
+
+        lines = [
+            f"Date: {today_iso}",
+            f"Total calories: {total_cal} / {_daily_target} kcal ({remaining} kcal remaining)",
+            f"Total protein: {total_prot} g",
+            f"Meals ({len(meals)}):",
+        ]
+        for m in meals:
+            lines.append(
+                f"- [id={m.get('id')}] {m.get('meal_type')}: {m.get('food_name')} — {m.get('calories')} kcal, {m.get('protein')} g protein"
+            )
+        return "\n".join(lines), False
+
+    if name == "delete_meal":
+        try:
+            meal_id = int(args.get("meal_id"))
+        except (TypeError, ValueError):
+            return "Invalid meal_id.", True
+        supabase.table("meals").delete().eq("id", meal_id).execute()
+        return f"Deleted meal id={meal_id}.", False
+
+    return f"Unknown tool: {name}", True
+
+
+@router.get("/mcp")
+def mcp_get():
+    return Response(status_code=405)
+
+
+@router.post("/mcp")
+async def mcp_post(request: Request):
+    if not _verify_bearer_token(request):
+        base = _get_base_url(request)
+        return JSONResponse(
+            status_code=401,
+            content={"error": "unauthorized"},
+            headers={
+                "WWW-Authenticate": f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource"'
+            },
+        )
+
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(
+            status_code=400,
+            content={"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
+        )
+
+    req_id = payload.get("id")
+    method = payload.get("method", "")
+    params = payload.get("params") or {}
+
+    # Notifications have no id
+    if req_id is None:
+        return Response(status_code=202)
+
+    if method == "initialize":
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "protocolVersion": params.get("protocolVersion", "2025-03-26"),
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "calorie-tracker-mcp", "version": "1.0.0"},
+            },
+        }
+
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}
+
+    if method == "tools/call":
+        tool_name = str(params.get("name", ""))
+        tool_args = params.get("arguments") or {}
+        try:
+            text_out, is_error = _run_mcp_tool(tool_name, tool_args)
+        except Exception as exc:
+            text_out, is_error = f"Tool error: {exc}", True
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "content": [{"type": "text", "text": text_out}],
+                "isError": is_error,
+            },
+        }
+
+    return JSONResponse(
+        status_code=200,
+        content={
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "error": {"code": -32601, "message": f"Method not found: {method}"},
+        },
+    )
