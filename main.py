@@ -9,6 +9,7 @@ import hmac
 import os
 from datetime import date
 from typing import Optional
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Form, Request
@@ -20,7 +21,11 @@ from supabase import Client, create_client
 # 1. Load environment variables from the .env file (if present)
 load_dotenv()
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+if SUPABASE_URL:
+    parsed_url = urlsplit(SUPABASE_URL)
+    if parsed_url.scheme and parsed_url.netloc:
+        SUPABASE_URL = f"{parsed_url.scheme}://{parsed_url.netloc}"
 SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip()
 APP_PIN = os.getenv("APP_PIN", "1234").strip()
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me").strip()
