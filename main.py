@@ -19,6 +19,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 from supabase import Client, create_client
 
+from garmin_helper import get_today_garmin_stats
 from mcp_server import configure_mcp, router as mcp_router
 
 # 1. Load environment variables from the .env file (if present)
@@ -84,7 +85,7 @@ def manifest():
 
 
 @app.get("/", response_class=HTMLResponse)
-def home(request: Request, error: Optional[str] = None):
+def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0):
     """
     Main page:
     - If not logged in, shows the PIN unlock screen.
@@ -138,6 +139,14 @@ def home(request: Request, error: Optional[str] = None):
     progress_percent = max(0, min(100, raw_percent))
     remaining_calories = DAILY_CALORIE_TARGET - total_calories
 
+    # Fetch optional Garmin burned calories
+    garmin = get_today_garmin_stats(force_refresh=bool(refresh_garmin))
+    net_calories = (
+        total_calories - garmin["total_burned"]
+        if garmin.get("total_burned") is not None
+        else None
+    )
+
     return templates.TemplateResponse(
         request=request,
         name="index.html",
@@ -152,6 +161,8 @@ def home(request: Request, error: Optional[str] = None):
             "remaining_calories": remaining_calories,
             "progress_percent": progress_percent,
             "raw_percent": raw_percent,
+            "garmin": garmin,
+            "net_calories": net_calories,
             "db_error": db_error,
             "error": error,
         },

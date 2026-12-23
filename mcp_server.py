@@ -20,6 +20,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from supabase import Client
 
+from garmin_helper import get_today_garmin_stats
+
 router = APIRouter()
 
 ALLOWED_MEAL_TYPES = ("Breakfast", "Lunch", "Dinner", "Snack")
@@ -396,10 +398,19 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
 
         lines = [
             f"Date: {today_iso}",
-            f"Total calories: {total_cal} / {_daily_target} kcal ({remaining} kcal remaining)",
+            f"Total calories eaten: {total_cal} / {_daily_target} kcal ({remaining} kcal remaining)",
             f"Total protein: {total_prot} g",
-            f"Meals ({len(meals)}):",
         ]
+        garmin = get_today_garmin_stats()
+        if garmin.get("total_burned") is not None:
+            net_cal = total_cal - garmin["total_burned"]
+            lines.append(
+                f"Garmin burned: {garmin['total_burned']} kcal "
+                f"(active: {garmin['active_burned']} kcal, resting: {garmin['bmr_burned']} kcal)"
+            )
+            lines.append(f"Net calories (eaten - burned): {net_cal:+d} kcal")
+
+        lines.append(f"Meals ({len(meals)}):")
         for m in meals:
             lines.append(
                 f"- [id={m.get('id')}] {m.get('meal_type')}: {m.get('food_name')} — {m.get('calories')} kcal, {m.get('protein')} g protein"
