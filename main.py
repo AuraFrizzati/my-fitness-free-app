@@ -1,0 +1,211 @@
+"""
+Simple Calorie & Protein Tracker built with FastAPI and Supabase.
+
+Start locally with:
+    uvicorn main:app --reload
+"""
+
+import hmac
+import os
+from datetime import date
+from typing import Optional
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+from supabase import Client, create_client
+
+# 1. Load environment variables from the .env file (if present)
+load_dotenv()
+
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
+SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip()
+APP_PIN = os.getenv("APP_PIN", "1234").strip()
+SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me").strip()
+
+# Read daily calorie target from .env, falling back to 2000 kcal
+try:
+    DAILY_CALORIE_TARGET = int(os.getenv("DAILY_CALORIE_TARGET", "2000"))
+except ValueError:
+    DAILY_CALORIE_TARGET = 2000
+
+# 2. Create the FastAPI app and configure SessionMiddleware for PIN login cookies
+app = FastAPI(title="Simple Calorie Tracker")
+app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY)
+
+# Tell FastAPI where our HTML templates live
+templates = Jinja2Templates(directory="templates")
+
+ALLOWED_MEAL_TYPES = ("Breakfast", "Lunch", "Dinner", "Snack")
+
+
+def get_supabase_client() -> Optional[Client]:
+    """Create a Supabase client if credentials are configured."""
+    if (
+        not SUPABASE_URL
+        or not SUPABASE_KEY
+        or "your-project-id" in SUPABASE_URL
+        or "your-supabase" in SUPABASE_KEY
+    ):
+        return None
+    return create_client(SUPABASE_URL, SUPABASE_KEY)
+
+
+def is_authenticated(request: Request) -> bool:
+    """Return True if the user has unlocked the app with the PIN."""
+    return bool(request.session.get("authenticated"))
+
+
+@app.get("/", response_class=HTMLResponse)
+def home(request: Request, error: Optional[str] = None):
+    """
+    Main page:
+    - If not logged in, shows the PIN unlock screen.
+    - If logged in, loads today's meals from Supabase and shows totals + add form.
+    """
+    if not is_authenticated(request):
+        return templates.TemplateResponse(
+            request=request,
+            name="index.html",
+            context={
+                "authenticated": False,
+                "error": error,
+            },
+        )
+
+    today = date.today()
+    today_iso = today.isoformat()
+    meals = []
+    db_error = None
+
+    supabase = get_supabase_client()
+    if supabase is None:
+        db_error = (
+            "Supabase is not configured yet. Add SUPABASE_URL and SUPABASE_KEY "
+            "to your .env file and restart the server."
+        )
+    else:
+        try:
+            response = (
+                supabase.table("meals")
+                .select("*")
+                .eq("date", today_iso)
+                .order("id", desc=True)
+                .execute()
+            )
+            meals = response.data or []
+        except Exception as exc:
+            db_error = f"Could not load meals from Supabase: {exc}"
+
+    # Calculate today's totals
+    total_calories = sum(int(meal.get("calories") or 0) for meal in meals)
+    total_protein = round(
+        sum(float(meal.get("protein") or 0) for meal in meals), 1
+    )
+
+    # Progress bar percentage (clamped between 0 and 100 for CSS width)
+    if DAILY_CALORIE_TARGET > 0:
+        raw_percent = round((total_calories / DAILY_CALORIE_TARGET) * 100)
+    else:
+        raw_percent = 0
+    progress_percent = max(0, min(100, raw_percent))
+    remaining_calories = DAILY_CALORIE_TARGET - total_calories
+
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "authenticated": True,
+            "today_display": today.strftime("%A, %b %d"),
+            "meals": meals,
+            "meal_types": ALLOWED_MEAL_TYPES,
+            "total_calories": total_calories,
+            "total_protein": total_protein,
+            "daily_target": DAILY_CALORIE_TARGET,
+            "remaining_calories": remaining_calories,
+            "progress_percent": progress_percent,
+            "raw_percent": raw_percent,
+            "db_error": db_error,
+            "error": error,
+        },
+    )
+
+
+@app.post("/login")
+def login(request: Request, pin: str = Form(...)):
+    """Check the submitted PIN against APP_PIN and save login state in session."""
+    if hmac.compare_digest(pin.strip(), APP_PIN):
+        request.session["authenticated"] = True
+        return RedirectResponse(url="/", status_code=303)
+
+    return RedirectResponse(url="/?error=Incorrect+PIN.+Please+try+again.", status_code=303)
+
+
+@app.post("/logout")
+def logout(request: Request):
+    """Clear the session cookie and return to the PIN screen."""
+    request.session.clear()
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.post("/add")
+def add_meal(
+    request: Request,
+    meal_type: str = Form(...),
+    food_name: str = Form(...),
+    calories: int = Form(...),
+    protein: float = Form(0),
+):
+    """Insert a new meal for today into Supabase."""
+    if not is_authenticated(request):
+        return RedirectResponse(url="/", status_code=303)
+
+    clean_name = food_name.strip()
+    if meal_type not in ALLOWED_MEAL_TYPES or not clean_name or calories < 0 or protein < 0:
+        return RedirectResponse(
+            url="/?error=Please+enter+a+valid+food+name,+calories,+and+protein.",
+            status_code=303,
+        )
+
+    supabase = get_supabase_client()
+    if supabase is None:
+        return RedirectResponse(url="/", status_code=303)
+
+    try:
+        supabase.table("meals").insert(
+            {
+                "date": date.today().isoformat(),
+                "meal_type": meal_type,
+                "food_name": clean_name,
+                "calories": calories,
+                "protein": round(protein, 1),
+            }
+        ).execute()
+    except Exception as exc:
+        return RedirectResponse(
+            url=f"/?error=Failed+to+save+meal:+{exc}",
+            status_code=303,
+        )
+
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.post("/delete/{meal_id}")
+def delete_meal(request: Request, meal_id: int):
+    """Delete a meal by its ID from Supabase."""
+    if not is_authenticated(request):
+        return RedirectResponse(url="/", status_code=303)
+
+    supabase = get_supabase_client()
+    if supabase is not None:
+        try:
+            supabase.table("meals").delete().eq("id", meal_id).execute()
+        except Exception as exc:
+            return RedirectResponse(
+                url=f"/?error=Failed+to+delete+meal:+{exc}",
+                status_code=303,
+            )
+
+    return RedirectResponse(url="/", status_code=303)

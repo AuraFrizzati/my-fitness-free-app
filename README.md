@@ -1,0 +1,91 @@
+# Simple Calorie Tracker — Setup & Architecture Guide
+
+A lightweight, mobile-friendly calorie and protein tracker built with **Python**, **FastAPI**, **Tailwind CSS (CDN)**, and **Supabase**.
+
+---
+
+## 1. Manual Setup Steps
+
+### Step 1: Create the Database Table in Supabase
+1. Log in to your [Supabase Dashboard](https://supabase.com/dashboard) and open your project.
+2. Go to **SQL Editor** → **New Query**.
+3. Copy the contents of [`schema.sql`](schema.sql) into the editor and click **Run**.
+
+### Step 2: Configure Row Level Security (RLS)
+Because this app talks to Supabase **only from your Python backend** (never directly from the browser), you have two options:
+
+- **Recommended: Enable RLS + use the `service_role` key**
+  1. In Supabase, go to **Table Editor** → `meals` → **RLS** (or run `alter table public.meals enable row level security;` in the SQL Editor).
+  2. Do **not** add any public `anon` policies.
+  3. In **Project Settings** → **API**, copy the **`service_role`** key (under *Project API keys*) for `SUPABASE_KEY`.
+  - *Why:* The `service_role` key bypasses RLS on your server, while RLS blocks any direct public/browser access using the `anon` key.
+
+- **Alternative (for quick testing only): Disable RLS + use the `anon` key**
+  - Leave RLS disabled on `meals` and use the `anon` public key. (If you enable RLS without adding a policy and use the `anon` key, Supabase will block all reads and writes.)
+
+### Step 3: Set Up Your Local `.env` File
+1. Copy the example environment file:
+   ```bash
+   cp .env.example .env
+   ```
+2. Open `.env` and fill in your values:
+   - `SUPABASE_URL` — Found in **Project Settings** → **API** → *Project URL*.
+   - `SUPABASE_KEY` — Your `service_role` key (recommended with RLS enabled) or `anon` key (if RLS is disabled).
+   - `APP_PIN` — Any PIN you want to use to unlock the app (e.g., `4829`).
+   - `SECRET_KEY` — Any long random string used to sign login session cookies.
+   - `DAILY_CALORIE_TARGET` — Optional daily calorie goal (defaults to `2000` if omitted).
+
+> **Important:** Never commit `.env` to Git. It is already listed in `.gitignore`.
+
+### Step 4: Run the App Locally
+Activate the virtual environment and start the development server:
+```bash
+source .venv/bin/activate
+uvicorn main:app --reload
+```
+Open `http://127.0.0.1:8000` in your browser and enter your `APP_PIN`.
+
+### Step 5: Deploy Later (Render / Koyeb)
+1. Push your repository to GitHub (`.env` and `.venv/` are ignored automatically).
+2. Create a new **Web Service** on Render or Koyeb connected to your repo.
+3. Set the **Build Command** to:
+   ```bash
+   pip install -r requirements.txt
+   ```
+4. Set the **Start Command** to:
+   ```bash
+   uvicorn main:app --host 0.0.0.0 --port $PORT
+   ```
+5. Add the same environment variables (`SUPABASE_URL`, `SUPABASE_KEY`, `APP_PIN`, `SECRET_KEY`, and optionally `DAILY_CALORIE_TARGET`) in the host's **Environment Variables** settings.
+6. Once deployed, open the URL on your phone and use **Share → Add to Home Screen** (iOS) or **Menu → Add to Home screen** (Android) to use it like a native app.
+
+---
+
+## 2. Logic & Architecture Behind the App
+
+### Why FastAPI + Server-Side Templates (Jinja2)
+- Instead of building a separate React/Vue frontend and calling Supabase from the browser, FastAPI renders HTML directly on the server using [`templates/index.html`](templates/index.html).
+- This keeps the codebase to a single Python file ([`main.py`](main.py)) and a single HTML template, with zero JavaScript build steps.
+- Tailwind CSS is loaded via CDN so styling works out of the box and stays responsive on mobile screens.
+
+### Why the Official `supabase` Python Client (HTTPS API)
+- Free cloud hosts and local machines sometimes have IPv6 or firewall quirks with direct PostgreSQL connections (`psycopg2`).
+- The `supabase` Python client communicates over standard **HTTPS** (`443`), so it behaves identically on your laptop and on Render/Koyeb.
+
+### How PIN Security & Sessions Work
+- `SessionMiddleware` (from Starlette, backed by `itsdangerous` and your `SECRET_KEY`) stores a small, cryptographically signed cookie in your browser.
+- When you visit `GET /`, `is_authenticated(request)` checks `request.session.get("authenticated")`:
+  - If `False`, it renders only the PIN lock screen.
+  - When you submit `POST /login`, `hmac.compare_digest` compares your input against `APP_PIN` in constant time; if it matches, `request.session["authenticated"] = True` is saved in the signed cookie.
+  - `POST /add` and `POST /delete/{meal_id}` also check `is_authenticated(request)` before touching Supabase, so unauthenticated requests cannot add or delete meals.
+  - `POST /logout` clears the session cookie.
+
+### How RLS Interacts with This Architecture
+- **RLS (Row Level Security)** is Supabase's Postgres-level access control for direct client connections (like a frontend app talking to Supabase with the `anon` key).
+- In this app, **the browser never talks to Supabase**—only FastAPI does.
+- Enabling RLS with no `anon` policies locks down the public API, while giving FastAPI the `service_role` key lets your backend read and write `meals` only after the user passes your `APP_PIN` check.
+
+### Daily Totals & Progress Calculation
+- On `GET /`, FastAPI queries `meals` filtered by `date = date.today().isoformat()`, ordered newest-first (`id` descending).
+- It sums `calories` and `protein` in Python, computes the percentage against `DAILY_CALORIE_TARGET`, clamps the CSS progress bar width between `0%` and `100%` (turning red if you go over target), and passes everything into the template.
+- Form submissions (`POST /add`, `POST /delete/{meal_id}`, `POST /login`) return a `303 See Other` redirect back to `/` (the **Post/Redirect/Get** pattern) so refreshing the page in your browser never accidentally resubmits a meal.

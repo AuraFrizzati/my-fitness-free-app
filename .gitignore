@@ -1,0 +1,15 @@
+# Environment variables (contains secrets)
+.env
+
+# Python virtual environment & cache
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# macOS / Editor files
+.DS_Store
+.vscode/
+.idea/
