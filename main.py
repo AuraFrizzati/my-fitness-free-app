@@ -13,7 +13,8 @@ from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 from supabase import Client, create_client
@@ -40,8 +41,9 @@ except ValueError:
 app = FastAPI(title="Simple Calorie Tracker")
 app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY)
 
-# Tell FastAPI where our HTML templates live
+# Tell FastAPI where our HTML templates and static PWA files live
 templates = Jinja2Templates(directory="templates")
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 ALLOWED_MEAL_TYPES = ("Breakfast", "Lunch", "Dinner", "Snack")
 
@@ -61,6 +63,12 @@ def get_supabase_client() -> Optional[Client]:
 def is_authenticated(request: Request) -> bool:
     """Return True if the user has unlocked the app with the PIN."""
     return bool(request.session.get("authenticated"))
+
+
+@app.get("/manifest.json")
+def manifest():
+    """Serve the Web App Manifest so Android/iOS can install the app."""
+    return FileResponse("static/manifest.json", media_type="application/manifest+json")
 
 
 @app.get("/", response_class=HTMLResponse)
