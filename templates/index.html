@@ -126,23 +126,40 @@
         </div>
 
         {% if garmin and garmin.configured %}
-          <div class="mt-4 border-t border-slate-100 pt-3.5">
+          <div class="mt-4 border-t border-slate-100 pt-4">
             {% if garmin.total_burned is not none %}
-              <div class="flex items-center justify-between text-xs">
+              <div class="flex items-center justify-between">
                 <div>
-                  <span class="font-semibold text-slate-700">Garmin Burned:</span>
-                  <span class="font-bold text-sky-600">{{ garmin.total_burned }} kcal</span>
-                  <span class="text-slate-400">({{ garmin.active_burned }} active)</span>
+                  <p class="text-xs font-medium text-slate-500">
+                    vs. Garmin Burned
+                    <span class="text-slate-400">({{ garmin.active_burned }} active)</span>
+                  </p>
+                  <p class="mt-0.5 text-lg font-bold tracking-tight text-slate-900">
+                    {{ total_calories }}
+                    <span class="text-sm font-medium text-slate-400">/ {{ garmin.total_burned }} kcal</span>
+                  </p>
                 </div>
-                <div class="flex items-center gap-2">
-                  <span class="font-semibold {{ 'text-emerald-600' if net_calories <= 0 else 'text-amber-600' }}">
-                    Net: {{ '+' if net_calories > 0 else '' }}{{ net_calories }} kcal
-                  </span>
-                  <a
-                    href="/?refresh_garmin=1"
-                    title="Refresh Garmin stats"
-                    class="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-200"
-                  >↻</a>
+                <a
+                  href="/?refresh_garmin=1"
+                  title="Refresh Garmin stats"
+                  class="rounded-xl bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-200"
+                >↻ Sync</a>
+              </div>
+
+              <div class="mt-2.5">
+                <div class="h-3 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    class="h-full rounded-full transition-all duration-300 {{ 'bg-rose-500' if net_calories > 0 else 'bg-sky-500' }}"
+                    style="width: {{ garmin_progress_percent }}%;"
+                  ></div>
+                </div>
+                <div class="mt-2 flex items-center justify-between text-xs text-slate-500">
+                  <span>{{ garmin_raw_percent }}% of burned</span>
+                  {% if net_calories <= 0 %}
+                    <span class="font-medium text-emerald-600">{{ net_calories | abs }} kcal deficit</span>
+                  {% else %}
+                    <span class="font-medium text-rose-600">{{ net_calories }} kcal surplus</span>
+                  {% endif %}
                 </div>
               </div>
             {% elif garmin.error %}

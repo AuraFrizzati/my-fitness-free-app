@@ -141,11 +141,13 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
 
     # Fetch optional Garmin burned calories
     garmin = get_today_garmin_stats(force_refresh=bool(refresh_garmin))
-    net_calories = (
-        total_calories - garmin["total_burned"]
-        if garmin.get("total_burned") is not None
-        else None
-    )
+    garmin_burned = garmin.get("total_burned")
+    net_calories = total_calories - garmin_burned if garmin_burned is not None else None
+    if garmin_burned and garmin_burned > 0:
+        garmin_raw_percent = round((total_calories / garmin_burned) * 100)
+    else:
+        garmin_raw_percent = 0
+    garmin_progress_percent = max(0, min(100, garmin_raw_percent))
 
     return templates.TemplateResponse(
         request=request,
@@ -163,6 +165,8 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
             "raw_percent": raw_percent,
             "garmin": garmin,
             "net_calories": net_calories,
+            "garmin_raw_percent": garmin_raw_percent,
+            "garmin_progress_percent": garmin_progress_percent,
             "db_error": db_error,
             "error": error,
         },
