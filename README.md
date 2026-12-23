@@ -14,14 +14,14 @@ A lightweight, mobile-friendly calorie and protein tracker built with **Python**
 ### Step 2: Configure Row Level Security (RLS)
 Because this app talks to Supabase **only from your Python backend** (never directly from the browser), you have two options:
 
-- **Recommended: Enable RLS + use the `service_role` key**
+- **Recommended: Enable RLS + use a Secret key (`sb_secret_...`)**
   1. In Supabase, go to **Table Editor** → `meals` → **RLS** (or run `alter table public.meals enable row level security;` in the SQL Editor).
-  2. Do **not** add any public `anon` policies.
-  3. In **Project Settings** → **API**, copy the **`service_role`** key (under *Project API keys*) for `SUPABASE_KEY`.
-  - *Why:* The `service_role` key bypasses RLS on your server, while RLS blocks any direct public/browser access using the `anon` key.
+  2. Do **not** add any public policies for the publishable (`sb_publishable_...`) key.
+  3. In **Project Settings** → **API Keys** → **Publishable and secret API keys**, copy a **Secret key** (`sb_secret_...`, which replaces the legacy `service_role` key) for `SUPABASE_KEY`.
+  - *Why:* A `sb_secret_...` key bypasses RLS on your Python backend (and is blocked by Supabase if ever sent from a browser), while RLS blocks any direct public/browser access using a `sb_publishable_...` key.
 
-- **Alternative (for quick testing only): Disable RLS + use the `anon` key**
-  - Leave RLS disabled on `meals` and use the `anon` public key. (If you enable RLS without adding a policy and use the `anon` key, Supabase will block all reads and writes.)
+- **Alternative (for quick testing only): Disable RLS + use a Publishable key (`sb_publishable_...`)**
+  - Leave RLS disabled on `meals` and use your **Publishable key** (`sb_publishable_...`, which replaces the legacy `anon` key). (If you enable RLS without adding a policy and use a publishable key, Supabase will block all reads and writes.)
 
 ### Step 3: Set Up Your Local `.env` File
 1. Copy the example environment file:
@@ -29,11 +29,17 @@ Because this app talks to Supabase **only from your Python backend** (never dire
    cp .env.example .env
    ```
 2. Open `.env` and fill in your values:
-   - `SUPABASE_URL` — Found in **Project Settings** → **API** → *Project URL*.
-   - `SUPABASE_KEY` — Your `service_role` key (recommended with RLS enabled) or `anon` key (if RLS is disabled).
+   - `SUPABASE_URL` — Found in **Project Settings** → **Data API** (or **API Keys**) → *Project URL*.
+   - `SUPABASE_KEY` — Your **Secret key** (`sb_secret_...`, recommended with RLS enabled) or **Publishable key** (`sb_publishable_...`, if RLS is disabled).
    - `APP_PIN` — Any PIN you want to use to unlock the app (e.g., `4829`).
    - `SECRET_KEY` — Any long random string used to sign login session cookies.
    - `DAILY_CALORIE_TARGET` — Optional daily calorie goal (defaults to `2000` if omitted).
+
+You can use this code to generate the SECRET_KEY:
+
+```bash
+python3 -c "import secrets; print(secrets.token_hex(32))"
+```
 
 > **Important:** Never commit `.env` to Git. It is already listed in `.gitignore`.
 
@@ -81,9 +87,9 @@ Open `http://127.0.0.1:8000` in your browser and enter your `APP_PIN`.
   - `POST /logout` clears the session cookie.
 
 ### How RLS Interacts with This Architecture
-- **RLS (Row Level Security)** is Supabase's Postgres-level access control for direct client connections (like a frontend app talking to Supabase with the `anon` key).
+- **RLS (Row Level Security)** is Supabase's Postgres-level access control for direct client connections (like a frontend app talking to Supabase with a `sb_publishable_...` key).
 - In this app, **the browser never talks to Supabase**—only FastAPI does.
-- Enabling RLS with no `anon` policies locks down the public API, while giving FastAPI the `service_role` key lets your backend read and write `meals` only after the user passes your `APP_PIN` check.
+- Enabling RLS with no public policies locks down the public API, while giving FastAPI a **Secret key** (`sb_secret_...`) lets your backend read and write `meals` only after the user passes your `APP_PIN` check.
 
 ### Daily Totals & Progress Calculation
 - On `GET /`, FastAPI queries `meals` filtered by `date = date.today().isoformat()`, ordered newest-first (`id` descending).
