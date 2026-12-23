@@ -51,19 +51,29 @@ uvicorn main:app --reload
 ```
 Open `http://127.0.0.1:8000` in your browser and enter your `APP_PIN`.
 
-### Step 5: Deploy Later (Render / Koyeb)
-1. Push your repository to GitHub (`.env` and `.venv/` are ignored automatically).
-2. Create a new **Web Service** on Render or Koyeb connected to your repo.
-3. Set the **Build Command** to:
-   ```bash
-   pip install -r requirements.txt
-   ```
-4. Set the **Start Command** to:
-   ```bash
-   uvicorn main:app --host 0.0.0.0 --port $PORT
-   ```
-5. Add the same environment variables (`SUPABASE_URL`, `SUPABASE_KEY`, `APP_PIN`, `SECRET_KEY`, and optionally `DAILY_CALORIE_TARGET`) in the host's **Environment Variables** settings.
-6. Once deployed, open the URL on your phone and use **Share → Add to Home Screen** (iOS) or **Menu → Add to Home screen** (Android) to use it like a native app.
+### Step 5: Deploy for Free on Render (No Credit Card Required)
+Render is the easiest zero-cost option because it **does not ask for a credit card** (Koyeb requires a card for verification). Note that Render's free tier spins down after 15 minutes of inactivity, so the first load after a break takes ~50–60 seconds to wake up.
+
+1. **Push your code to GitHub** (`.env` and `.venv/` are already ignored by `.gitignore`).
+2. Go to [render.com](https://render.com) and **Sign Up / Log In with GitHub**.
+3. Click **New +** → **Web Service**.
+4. Select your `my-fitness-free-app` GitHub repository and click **Connect**.
+5. Fill in the service settings:
+   - **Name:** `calorie-tracker` (or any name you like)
+   - **Region:** Pick the one closest to you (and ideally closest to your Supabase region)
+   - **Branch:** `main`
+   - **Runtime:** `Python 3`
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `uvicorn main:app --host 0.0.0.0 --port $PORT`
+   - **Instance Type:** Select **Free** (`$0/month`)
+6. Scroll down to **Environment Variables**, click **Add Environment Variable**, and add each key from your `.env` file:
+   - `SUPABASE_URL`
+   - `SUPABASE_KEY`
+   - `APP_PIN`
+   - `SECRET_KEY`
+   - `DAILY_CALORIE_TARGET` *(optional, defaults to `2000`)*
+7. Click **Deploy Web Service** and wait 1–2 minutes for the build to finish.
+8. Open the `https://<your-app>.onrender.com` URL shown at the top of the dashboard on your phone, then use **Share → Add to Home Screen** (iOS) or **Menu → Add to Home screen** (Android).
 
 ---
 
