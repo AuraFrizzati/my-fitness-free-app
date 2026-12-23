@@ -12,3 +12,10 @@ create table if not exists public.meals (
 
 -- Optional: index on date so loading today's meals stays fast
 create index if not exists meals_date_idx on public.meals (date);
+
+-- Enable Row Level Security (blocks public/browser access via publishable/anon keys)
+alter table public.meals enable row level security;
+
+-- Grant full table & identity sequence access to service_role (used by sb_secret_... keys)
+grant all on table public.meals to service_role;
+grant usage, select on all sequences in schema public to service_role;

@@ -15,7 +15,7 @@ A lightweight, mobile-friendly calorie and protein tracker built with **Python**
 Because this app talks to Supabase **only from your Python backend** (never directly from the browser), you have two options:
 
 - **Recommended: Enable RLS + use a Secret key (`sb_secret_...`)**
-  1. In Supabase, go to **Table Editor** → `meals` → **RLS** (or run `alter table public.meals enable row level security;` in the SQL Editor).
+  1. [`schema.sql`](schema.sql) already enables RLS on `meals` and grants table/sequence permissions to `service_role`.
   2. Do **not** add any public policies for the publishable (`sb_publishable_...`) key.
   3. In **Project Settings** → **API Keys** → **Publishable and secret API keys**, copy a **Secret key** (`sb_secret_...`, which replaces the legacy `service_role` key) for `SUPABASE_KEY`.
   - *Why:* A `sb_secret_...` key bypasses RLS on your Python backend (and is blocked by Supabase if ever sent from a browser), while RLS blocks any direct public/browser access using a `sb_publishable_...` key.
