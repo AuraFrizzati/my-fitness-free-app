@@ -34,6 +34,7 @@ Because this app talks to Supabase **only from your Python backend** (never dire
    - `APP_PIN` — Any PIN you want to use to unlock the app (e.g., `4829`).
    - `SECRET_KEY` — Any long random string used to sign login session cookies.
    - `DAILY_CALORIE_TARGET` — Optional daily calorie goal (defaults to `2000` if omitted).
+   - `GARMIN_EMAIL` & `GARMIN_PASSWORD` — Optional Garmin Connect credentials to show today's calories burned and net balance *(note: works best on accounts without 2FA/MFA)*.
 
 You can use this code to generate the SECRET_KEY:
 
@@ -72,8 +73,22 @@ Render is the easiest zero-cost option because it **does not ask for a credit ca
    - `APP_PIN`
    - `SECRET_KEY`
    - `DAILY_CALORIE_TARGET` *(optional, defaults to `2000`)*
+   - `GARMIN_EMAIL` & `GARMIN_PASSWORD` *(optional, for Garmin burned calories)*
 7. Click **Deploy Web Service** and wait 1–2 minutes for the build to finish.
-8. Open the `https://<your-app>.onrender.com` URL shown at the top of the dashboard on your phone, then use **Share → Add to Home Screen** (iOS) or **Menu → Add to Home screen** (Android).
+8. Open the `https://<your-app>.onrender.com` URL shown at the top of the dashboard on your phone, then use **Share → Add to Home Screen** (iOS) or **Menu (`⋮`) → Add to Home screen → Install** (Android Chrome; enabled by [`static/manifest.json`](static/manifest.json)).
+
+### Step 6: Connect the Gemini App (MCP Custom Connector)
+1. Open **[gemini.google.com](https://gemini.google.com)** on a desktop browser and go to **Connectors** → **`+ Custom`**.
+2. Enter your **MCP Server URL**:
+   ```text
+   https://<your-app>.onrender.com/mcp
+   ```
+3. Leave **Additional settings (Client ID / Client secret)** blank (Dynamic Client Registration is handled automatically) and click **Next**.
+4. When the authorization popup appears, enter your **`APP_PIN`** and click **Authorize Access**.
+5. You can now ask the Gemini app on your phone things like:
+   - *"Log 2 scrambled eggs and toast for breakfast, 320 calories and 18g protein"*
+   - *"What's my calorie balance today?"*
+   - *"Delete that snack I just logged"*
 
 ---
 
@@ -101,7 +116,14 @@ Render is the easiest zero-cost option because it **does not ask for a credit ca
 - In this app, **the browser never talks to Supabase**—only FastAPI does.
 - Enabling RLS with no public policies locks down the public API, while giving FastAPI a **Secret key** (`sb_secret_...`) lets your backend read and write `meals` only after the user passes your `APP_PIN` check.
 
-### Daily Totals & Progress Calculation
+### Daily Totals, Garmin Burned & Progress Calculation
 - On `GET /`, FastAPI queries `meals` filtered by `date = date.today().isoformat()`, ordered newest-first (`id` descending).
 - It sums `calories` and `protein` in Python, computes the percentage against `DAILY_CALORIE_TARGET`, clamps the CSS progress bar width between `0%` and `100%` (turning red if you go over target), and passes everything into the template.
+- If `GARMIN_EMAIL` and `GARMIN_PASSWORD` are set, [`garmin_helper.py`](garmin_helper.py) fetches today's `totalKilocalories`, `activeKilocalories`, and `bmrKilocalories` from Garmin Connect using `garminconnect`. (Garmin doesn't offer a public personal API to push food calories *into* Garmin, so pulling burned calories *into* this app gives you a single dashboard.) Results are cached in memory for 5 minutes (with OAuth tokens saved in `/tmp/garmin_tokens`) and can be refreshed anytime via `↻ Sync` (`/?refresh_garmin=1`). A second dynamic progress bar compares calories eaten against Garmin burned (`deficit` vs. `surplus`).
 - Form submissions (`POST /add`, `POST /delete/{meal_id}`, `POST /login`) return a `303 See Other` redirect back to `/` (the **Post/Redirect/Get** pattern) so refreshing the page in your browser never accidentally resubmits a meal.
+
+### Gemini MCP Server & OAuth 2.0 (PKCE)
+- [`mcp_server.py`](mcp_server.py) exposes a stateless **Streamable HTTP** MCP endpoint at `POST /mcp` with three tools: `log_meal`, `get_today_meals` (including Garmin burned/net stats), and `delete_meal`.
+- When Gemini connects without a token, `/mcp` returns `401 Unauthorized` with a `WWW-Authenticate` header pointing to `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`.
+- Gemini automatically registers via `POST /oauth/register`, opens `/oauth/authorize` (which asks for your `APP_PIN`), and exchanges the authorization code + PKCE `S256` verifier at `POST /oauth/token`.
+- All OAuth codes, access tokens, and refresh tokens are signed with `SECRET_KEY` via `itsdangerous`—requiring no extra database tables and surviving Render restarts.
