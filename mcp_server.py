@@ -322,6 +322,18 @@ MCP_TOOLS = [
                     "default": 0,
                     "description": "Protein in grams (defaults to 0).",
                 },
+                "carbs": {
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 0,
+                    "description": "Carbohydrates in grams (defaults to 0).",
+                },
+                "fat": {
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 0,
+                    "description": "Fat in grams (defaults to 0).",
+                },
             },
             "required": ["meal_type", "food_name", "calories"],
         },
@@ -365,11 +377,24 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
         try:
             calories = int(args.get("calories", -1))
             protein = round(float(args.get("protein", 0) or 0), 1)
+            carbs = round(float(args.get("carbs", 0) or 0), 1)
+            fat = round(float(args.get("fat", 0) or 0), 1)
         except (TypeError, ValueError):
-            return "Invalid calories or protein number.", True
+            return "Invalid calories or macro number.", True
 
-        if meal_type not in ALLOWED_MEAL_TYPES or not food_name or calories < 0 or protein < 0:
-            return f"Invalid arguments. meal_type must be one of {ALLOWED_MEAL_TYPES}, food_name non-empty, calories/protein >= 0.", True
+        if (
+            meal_type not in ALLOWED_MEAL_TYPES
+            or not food_name
+            or calories < 0
+            or protein < 0
+            or carbs < 0
+            or fat < 0
+        ):
+            return (
+                f"Invalid arguments. meal_type must be one of {ALLOWED_MEAL_TYPES}, "
+                "food_name non-empty, calories and macros >= 0.",
+                True,
+            )
 
         res = supabase.table("meals").insert(
             {
@@ -378,10 +403,16 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
                 "food_name": food_name,
                 "calories": calories,
                 "protein": protein,
+                "carbs": carbs,
+                "fat": fat,
             }
         ).execute()
         row = (res.data or [{}])[0]
-        return f"Logged {meal_type}: {food_name} ({calories} kcal, {protein} g protein) [id={row.get('id')}].", False
+        return (
+            f"Logged {meal_type}: {food_name} "
+            f"({calories} kcal, {protein}g P, {carbs}g C, {fat}g F) [id={row.get('id')}].",
+            False,
+        )
 
     if name == "get_today_meals":
         res = (
@@ -394,12 +425,14 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
         meals = res.data or []
         total_cal = sum(int(m.get("calories") or 0) for m in meals)
         total_prot = round(sum(float(m.get("protein") or 0) for m in meals), 1)
+        total_carbs = round(sum(float(m.get("carbs") or 0) for m in meals), 1)
+        total_fat = round(sum(float(m.get("fat") or 0) for m in meals), 1)
         remaining = _daily_target - total_cal
 
         lines = [
             f"Date: {today_iso}",
             f"Total calories eaten: {total_cal} / {_daily_target} kcal ({remaining} kcal remaining)",
-            f"Total protein: {total_prot} g",
+            f"Total macros: {total_prot} g protein, {total_carbs} g carbs, {total_fat} g fat",
         ]
         garmin = get_today_garmin_stats()
         if garmin.get("total_burned") is not None:
@@ -413,7 +446,9 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
         lines.append(f"Meals ({len(meals)}):")
         for m in meals:
             lines.append(
-                f"- [id={m.get('id')}] {m.get('meal_type')}: {m.get('food_name')} — {m.get('calories')} kcal, {m.get('protein')} g protein"
+                f"- [id={m.get('id')}] {m.get('meal_type')}: {m.get('food_name')} — "
+                f"{m.get('calories')} kcal, {m.get('protein') or 0}g P, "
+                f"{m.get('carbs') or 0}g C, {m.get('fat') or 0}g F"
             )
         return "\n".join(lines), False
 

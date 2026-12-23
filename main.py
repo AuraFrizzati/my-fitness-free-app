@@ -127,9 +127,27 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
 
     # Calculate today's totals
     total_calories = sum(int(meal.get("calories") or 0) for meal in meals)
-    total_protein = round(
-        sum(float(meal.get("protein") or 0) for meal in meals), 1
-    )
+    total_protein = round(sum(float(meal.get("protein") or 0) for meal in meals), 1)
+    total_carbs = round(sum(float(meal.get("carbs") or 0) for meal in meals), 1)
+    total_fat = round(sum(float(meal.get("fat") or 0) for meal in meals), 1)
+
+    # Macro calorie breakdown (4 kcal/g protein, 4 kcal/g carbs, 9 kcal/g fat)
+    protein_kcal = total_protein * 4
+    carbs_kcal = total_carbs * 4
+    fat_kcal = total_fat * 9
+    macro_total_kcal = protein_kcal + carbs_kcal + fat_kcal
+    if macro_total_kcal > 0:
+        protein_pct = round((protein_kcal / macro_total_kcal) * 100)
+        carbs_pct = round((carbs_kcal / macro_total_kcal) * 100)
+        fat_pct = max(0, 100 - protein_pct - carbs_pct)
+    else:
+        protein_pct = carbs_pct = fat_pct = 0
+
+    # SVG doughnut chart segment lengths (circumference = 2 * pi * 40 ≈ 251.33)
+    circumference = 251.33
+    protein_dash = round(circumference * protein_pct / 100, 2)
+    carbs_dash = round(circumference * carbs_pct / 100, 2)
+    fat_dash = round(circumference * fat_pct / 100, 2)
 
     # Progress bar percentage (clamped between 0 and 100 for CSS width)
     if DAILY_CALORIE_TARGET > 0:
@@ -159,6 +177,16 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
             "meal_types": ALLOWED_MEAL_TYPES,
             "total_calories": total_calories,
             "total_protein": total_protein,
+            "total_carbs": total_carbs,
+            "total_fat": total_fat,
+            "protein_pct": protein_pct,
+            "carbs_pct": carbs_pct,
+            "fat_pct": fat_pct,
+            "macro_total_kcal": round(macro_total_kcal),
+            "circumference": circumference,
+            "protein_dash": protein_dash,
+            "carbs_dash": carbs_dash,
+            "fat_dash": fat_dash,
             "daily_target": DAILY_CALORIE_TARGET,
             "remaining_calories": remaining_calories,
             "progress_percent": progress_percent,
@@ -197,15 +225,24 @@ def add_meal(
     food_name: str = Form(...),
     calories: int = Form(...),
     protein: float = Form(0),
+    carbs: float = Form(0),
+    fat: float = Form(0),
 ):
     """Insert a new meal for today into Supabase."""
     if not is_authenticated(request):
         return RedirectResponse(url="/", status_code=303)
 
     clean_name = food_name.strip()
-    if meal_type not in ALLOWED_MEAL_TYPES or not clean_name or calories < 0 or protein < 0:
+    if (
+        meal_type not in ALLOWED_MEAL_TYPES
+        or not clean_name
+        or calories < 0
+        or protein < 0
+        or carbs < 0
+        or fat < 0
+    ):
         return RedirectResponse(
-            url="/?error=Please+enter+a+valid+food+name,+calories,+and+protein.",
+            url="/?error=Please+enter+a+valid+food+name,+calories,+and+macros.",
             status_code=303,
         )
 
@@ -221,6 +258,8 @@ def add_meal(
                 "food_name": clean_name,
                 "calories": calories,
                 "protein": round(protein, 1),
+                "carbs": round(carbs, 1),
+                "fat": round(fat, 1),
             }
         ).execute()
     except Exception as exc:

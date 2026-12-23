@@ -169,6 +169,84 @@
         {% endif %}
       </section>
 
+      <!-- Macro Breakdown Doughnut Card -->
+      <section class="mb-5 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+        <div class="mb-3 flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-900">Macros Breakdown</h2>
+          <span class="text-xs text-slate-400">% of macro kcal</span>
+        </div>
+
+        <div class="flex items-center gap-5">
+          <!-- SVG Doughnut Chart -->
+          <div class="relative h-28 w-28 shrink-0">
+            <svg viewBox="0 0 100 100" class="h-full w-full -rotate-90">
+              <circle cx="50" cy="50" r="40" fill="none" stroke="#f1f5f9" stroke-width="14" />
+              {% if macro_total_kcal > 0 %}
+                {% if protein_dash > 0 %}
+                  <circle
+                    cx="50" cy="50" r="40" fill="none"
+                    stroke="#10b981" stroke-width="14"
+                    stroke-dasharray="{{ protein_dash }} {{ circumference }}"
+                    stroke-dashoffset="0"
+                  />
+                {% endif %}
+                {% if carbs_dash > 0 %}
+                  <circle
+                    cx="50" cy="50" r="40" fill="none"
+                    stroke="#f59e0b" stroke-width="14"
+                    stroke-dasharray="{{ carbs_dash }} {{ circumference }}"
+                    stroke-dashoffset="-{{ protein_dash }}"
+                  />
+                {% endif %}
+                {% if fat_dash > 0 %}
+                  <circle
+                    cx="50" cy="50" r="40" fill="none"
+                    stroke="#6366f1" stroke-width="14"
+                    stroke-dasharray="{{ fat_dash }} {{ circumference }}"
+                    stroke-dashoffset="-{{ protein_dash + carbs_dash }}"
+                  />
+                {% endif %}
+              {% endif %}
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span class="text-sm font-bold text-slate-900">{{ macro_total_kcal }}</span>
+              <span class="text-[10px] font-medium text-slate-400">kcal</span>
+            </div>
+          </div>
+
+          <!-- Legend -->
+          <div class="flex-1 space-y-2 text-xs">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+                <span class="font-medium text-slate-700">Protein</span>
+              </div>
+              <span class="text-slate-600">
+                <strong class="text-slate-900">{{ total_protein }}g</strong> ({{ protein_pct }}%)
+              </span>
+            </div>
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="h-2.5 w-2.5 rounded-full bg-amber-500"></span>
+                <span class="font-medium text-slate-700">Carbs</span>
+              </div>
+              <span class="text-slate-600">
+                <strong class="text-slate-900">{{ total_carbs }}g</strong> ({{ carbs_pct }}%)
+              </span>
+            </div>
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="h-2.5 w-2.5 rounded-full bg-indigo-500"></span>
+                <span class="font-medium text-slate-700">Fat</span>
+              </div>
+              <span class="text-slate-600">
+                <strong class="text-slate-900">{{ total_fat }}g</strong> ({{ fat_pct }}%)
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- Quick Add Meal Form -->
       <section class="mb-6 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
         <h2 class="mb-3.5 text-sm font-semibold text-slate-900">Quick Add Meal</h2>
@@ -199,20 +277,21 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-2.5">
-            <div>
-              <label for="calories" class="mb-1 block text-xs font-medium text-slate-500">Calories (kcal)</label>
-              <input
-                id="calories"
-                name="calories"
-                type="number"
-                inputmode="numeric"
-                min="0"
-                required
-                placeholder="350"
-                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
-              />
-            </div>
+          <div>
+            <label for="calories" class="mb-1 block text-xs font-medium text-slate-500">Calories (kcal)</label>
+            <input
+              id="calories"
+              name="calories"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              required
+              placeholder="350"
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
+            />
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5">
             <div>
               <label for="protein" class="mb-1 block text-xs font-medium text-slate-500">Protein (g)</label>
               <input
@@ -224,6 +303,34 @@
                 min="0"
                 value="0"
                 placeholder="25"
+                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
+              />
+            </div>
+            <div>
+              <label for="carbs" class="mb-1 block text-xs font-medium text-slate-500">Carbs (g)</label>
+              <input
+                id="carbs"
+                name="carbs"
+                type="number"
+                inputmode="decimal"
+                step="0.1"
+                min="0"
+                value="0"
+                placeholder="40"
+                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
+              />
+            </div>
+            <div>
+              <label for="fat" class="mb-1 block text-xs font-medium text-slate-500">Fat (g)</label>
+              <input
+                id="fat"
+                name="fat"
+                type="number"
+                inputmode="decimal"
+                step="0.1"
+                min="0"
+                value="0"
+                placeholder="12"
                 class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
               />
             </div>
@@ -258,7 +365,7 @@
                   </div>
                   <p class="mt-1 text-xs text-slate-500">
                     <span class="font-semibold text-slate-700">{{ meal.calories }} kcal</span>
-                    · {{ meal.protein }} g protein
+                    · {{ meal.protein or 0 }}g P · {{ meal.carbs or 0 }}g C · {{ meal.fat or 0 }}g F
                   </p>
                 </div>
 

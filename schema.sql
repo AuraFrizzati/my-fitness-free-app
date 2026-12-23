@@ -7,7 +7,9 @@ create table if not exists public.meals (
   meal_type text not null check (meal_type in ('Breakfast', 'Lunch', 'Dinner', 'Snack')),
   food_name text not null,
   calories integer not null check (calories >= 0),
-  protein numeric not null default 0 check (protein >= 0)
+  protein numeric not null default 0 check (protein >= 0),
+  carbs numeric not null default 0 check (carbs >= 0),
+  fat numeric not null default 0 check (fat >= 0)
 );
 
 -- Optional: index on date so loading today's meals stays fast
