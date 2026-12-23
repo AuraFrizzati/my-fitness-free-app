@@ -247,6 +247,59 @@
         </div>
       </section>
 
+      <!-- 7-Day Calorie Trend Line Chart -->
+      <section class="mb-5 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+        <div class="mb-2 flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-900">Last 7 Days</h2>
+          <span class="text-xs text-slate-500">
+            Avg: <strong class="text-slate-700">{{ weekly_avg_calories }} kcal</strong>
+          </span>
+        </div>
+
+        <svg viewBox="0 0 320 120" class="w-full overflow-visible">
+          <!-- Daily target dashed line -->
+          <line
+            x1="14" y1="{{ target_y }}" x2="306" y2="{{ target_y }}"
+            stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 3"
+          />
+          <text x="306" y="{{ target_y - 3 }}" text-anchor="end" font-size="8" fill="#94a3b8">
+            {{ daily_target }}
+          </text>
+
+          <!-- Trend line -->
+          <polyline
+            fill="none"
+            stroke="#10b981"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            points="{{ chart_polyline }}"
+          />
+
+          <!-- Data points & labels -->
+          {% for pt in chart_points %}
+            <circle
+              cx="{{ pt.x }}" cy="{{ pt.y }}" r="{{ 4 if pt.is_today else 3 }}"
+              fill="{{ '#059669' if pt.calories > 0 else '#cbd5e1' }}"
+              stroke="#ffffff" stroke-width="1.5"
+            />
+            {% if pt.calories > 0 %}
+              <text
+                x="{{ pt.x }}" y="{{ pt.y - 7 }}"
+                text-anchor="middle" font-size="8" font-weight="600"
+                fill="{{ '#059669' if pt.is_today else '#475569' }}"
+              >{{ pt.calories }}</text>
+            {% endif %}
+            <text
+              x="{{ pt.x }}" y="112"
+              text-anchor="middle" font-size="9"
+              font-weight="{{ '700' if pt.is_today else '500' }}"
+              fill="{{ '#0f172a' if pt.is_today else '#64748b' }}"
+            >{{ pt.label }}</text>
+          {% endfor %}
+        </svg>
+      </section>
+
       <!-- Quick Add Meal Form -->
       <section class="mb-6 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
         <h2 class="mb-3.5 text-sm font-semibold text-slate-900">Quick Add Meal</h2>

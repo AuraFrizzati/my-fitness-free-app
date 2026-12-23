@@ -7,7 +7,7 @@ Start locally with:
 
 import hmac
 import os
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 from urllib.parse import urlsplit
 
@@ -103,7 +103,10 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
 
     today = date.today()
     today_iso = today.isoformat()
+    week_start = today - timedelta(days=6)
+    week_start_iso = week_start.isoformat()
     meals = []
+    week_meals = []
     db_error = None
 
     supabase = get_supabase_client()
@@ -117,11 +120,13 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
             response = (
                 supabase.table("meals")
                 .select("*")
-                .eq("date", today_iso)
+                .gte("date", week_start_iso)
+                .lte("date", today_iso)
                 .order("id", desc=True)
                 .execute()
             )
-            meals = response.data or []
+            week_meals = response.data or []
+            meals = [m for m in week_meals if m.get("date") == today_iso]
         except Exception as exc:
             db_error = f"Could not load meals from Supabase: {exc}"
 
@@ -167,6 +172,43 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
         garmin_raw_percent = 0
     garmin_progress_percent = max(0, min(100, garmin_raw_percent))
 
+    # Build 7-day calorie line chart data (SVG viewBox: 320 x 120)
+    daily_totals_map: dict[str, int] = {}
+    for m in week_meals:
+        d = str(m.get("date") or "")
+        daily_totals_map[d] = daily_totals_map.get(d, 0) + int(m.get("calories") or 0)
+
+    weekly_days = []
+    for offset in range(7):
+        day_obj = week_start + timedelta(days=offset)
+        day_iso = day_obj.isoformat()
+        weekly_days.append(
+            {
+                "label": day_obj.strftime("%a"),
+                "calories": daily_totals_map.get(day_iso, 0),
+                "is_today": offset == 6,
+            }
+        )
+
+    max_chart_cal = max(
+        [DAILY_CALORIE_TARGET] + [d["calories"] for d in weekly_days] + [100]
+    )
+    # Plot area: x from 22 to 298, y from 18 (top) to 92 (bottom)
+    x_start, x_end = 22.0, 298.0
+    y_top, y_bottom = 18.0, 92.0
+    chart_points = []
+    for idx, d in enumerate(weekly_days):
+        x = round(x_start + (idx / 6) * (x_end - x_start), 1)
+        y = round(y_bottom - (d["calories"] / max_chart_cal) * (y_bottom - y_top), 1)
+        chart_points.append({**d, "x": x, "y": y})
+
+    target_y = round(
+        y_bottom - (DAILY_CALORIE_TARGET / max_chart_cal) * (y_bottom - y_top), 1
+    )
+    chart_polyline = " ".join(f"{p['x']},{p['y']}" for p in chart_points)
+    logged_days = [d["calories"] for d in weekly_days if d["calories"] > 0]
+    weekly_avg_calories = round(sum(logged_days) / len(logged_days)) if logged_days else 0
+
     return templates.TemplateResponse(
         request=request,
         name="index.html",
@@ -195,6 +237,10 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
             "net_calories": net_calories,
             "garmin_raw_percent": garmin_raw_percent,
             "garmin_progress_percent": garmin_progress_percent,
+            "chart_points": chart_points,
+            "chart_polyline": chart_polyline,
+            "target_y": target_y,
+            "weekly_avg_calories": weekly_avg_calories,
             "db_error": db_error,
             "error": error,
         },

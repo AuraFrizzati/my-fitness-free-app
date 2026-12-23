@@ -12,7 +12,7 @@ import hmac
 import html
 import os
 import secrets
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Form, Request
@@ -347,6 +347,30 @@ MCP_TOOLS = [
         },
     },
     {
+        "name": "get_nutrition_history",
+        "description": (
+            "Get daily calorie and macronutrient totals over a past date range "
+            "(up to 90 days) to analyze diet and health patterns."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90,
+                    "default": 7,
+                    "description": "Number of days to look back including today (default 7, max 90).",
+                },
+                "include_meals": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "If true, also list individual meals for each day.",
+                },
+            },
+        },
+    },
+    {
         "name": "delete_meal",
         "description": "Delete a logged meal by its numeric ID.",
         "inputSchema": {
@@ -450,6 +474,72 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
                 f"{m.get('calories')} kcal, {m.get('protein') or 0}g P, "
                 f"{m.get('carbs') or 0}g C, {m.get('fat') or 0}g F"
             )
+        return "\n".join(lines), False
+
+    if name == "get_nutrition_history":
+        try:
+            days = int(args.get("days", 7) or 7)
+        except (TypeError, ValueError):
+            return "Invalid days parameter.", True
+        days = max(1, min(90, days))
+        include_meals = bool(args.get("include_meals", False))
+
+        end_date = date.today()
+        start_date = end_date - timedelta(days=days - 1)
+        res = (
+            supabase.table("meals")
+            .select("*")
+            .gte("date", start_date.isoformat())
+            .lte("date", end_date.isoformat())
+            .order("date", desc=True)
+            .order("id", desc=True)
+            .execute()
+        )
+        rows = res.data or []
+
+        by_day: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            d = str(r.get("date") or "")
+            by_day.setdefault(d, []).append(r)
+
+        day_summaries = []
+        for offset in range(days):
+            d_iso = (end_date - timedelta(days=offset)).isoformat()
+            day_rows = by_day.get(d_iso, [])
+            if not day_rows:
+                continue
+            cal = sum(int(m.get("calories") or 0) for m in day_rows)
+            prot = round(sum(float(m.get("protein") or 0) for m in day_rows), 1)
+            carbs = round(sum(float(m.get("carbs") or 0) for m in day_rows), 1)
+            fat = round(sum(float(m.get("fat") or 0) for m in day_rows), 1)
+            day_summaries.append((d_iso, cal, prot, carbs, fat, day_rows))
+
+        logged_count = len(day_summaries)
+        if logged_count == 0:
+            return f"No meals logged between {start_date.isoformat()} and {end_date.isoformat()}.", False
+
+        avg_cal = round(sum(d[1] for d in day_summaries) / logged_count)
+        avg_prot = round(sum(d[2] for d in day_summaries) / logged_count, 1)
+        avg_carbs = round(sum(d[3] for d in day_summaries) / logged_count, 1)
+        avg_fat = round(sum(d[4] for d in day_summaries) / logged_count, 1)
+
+        lines = [
+            f"Nutrition history ({start_date.isoformat()} to {end_date.isoformat()}, {logged_count}/{days} days logged):",
+            f"Daily target: {_daily_target} kcal",
+            f"Daily averages (on logged days): {avg_cal} kcal, {avg_prot}g protein, {avg_carbs}g carbs, {avg_fat}g fat",
+            "Daily breakdown:",
+        ]
+        for d_iso, cal, prot, carbs, fat, day_rows in day_summaries:
+            lines.append(
+                f"- {d_iso}: {cal} kcal | {prot}g P, {carbs}g C, {fat}g F ({len(day_rows)} meals)"
+            )
+            if include_meals:
+                for m in day_rows:
+                    lines.append(
+                        f"    • {m.get('meal_type')}: {m.get('food_name')} "
+                        f"({m.get('calories')} kcal, {m.get('protein') or 0}g P, "
+                        f"{m.get('carbs') or 0}g C, {m.get('fat') or 0}g F)"
+                    )
         return "\n".join(lines), False
 
     if name == "delete_meal":
