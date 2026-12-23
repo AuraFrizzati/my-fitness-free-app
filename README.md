@@ -1,6 +1,39 @@
-# Simple Calorie Tracker — Setup & Architecture Guide
+# Simple Calorie & Macro Tracker
 
-A lightweight, mobile-friendly calorie and protein tracker built with **Python**, **FastAPI**, **Tailwind CSS (CDN)**, and **Supabase**.
+A free, personal, mobile-first calorie and macronutrient tracker designed to run as an installable phone web app (PWA) and connect directly to the **Gemini** mobile app and **Garmin Connect**.
+
+### What This App Does
+- **Daily Calorie & Macro Tracking:** Log meals (`Breakfast`, `Lunch`, `Dinner`, `Snack`) with calories, protein, carbs, and fat, and track progress against your daily calorie goal (`DAILY_CALORIE_TARGET`).
+- **Visual Insights:** Includes a **Macros Breakdown** SVG doughnut chart (`protein`, `carbs`, `fat` %) and a **Last 7 Days** calorie trend line chart with your weekly average.
+- **Garmin Connect Sync:** Pulls today's total and active calories burned from Garmin so you can see your **Net calories** (`eaten - burned`) and a dynamic deficit/surplus progress bar.
+- **Gemini App Integration (MCP):** Exposes an OAuth 2.0 + MCP server (`/mcp`) so you can tell the Gemini app on your phone *"Log 2 eggs and toast for breakfast"* or *"Analyze my nutrition patterns over the last 14 days"*.
+- **Simple PIN Security:** Protected by `APP_PIN` both in the browser (`SessionMiddleware`) and when linking Gemini via OAuth 2.0 (PKCE).
+
+---
+
+## Tools & Stack Used
+
+| Tool / Library | Role in the Project |
+| :--- | :--- |
+| **Python & FastAPI** | Web backend, HTML rendering, OAuth 2.0 (PKCE), and `/mcp` server (`main.py`, `mcp_server.py`) |
+| **Jinja2, Tailwind CSS & SVG** | Mobile-friendly UI, PWA manifest, macro doughnut chart, and 7-day trend line chart (`templates/index.html`) |
+| **Supabase (PostgreSQL)** | Cloud database storing the `meals` table via the official `supabase` HTTPS Python client |
+| **Render** | Free cloud ASGI hosting (`uvicorn`) with automatic deploys from GitHub |
+| **Garmin Connect (`garminconnect`)** | Reads today's total, active, and resting calories burned (`garmin_helper.py`) |
+| **Gemini App (MCP Connector)** | Natural-language meal logging and multi-day diet/health pattern analysis |
+| **`itsdangerous` & `python-dotenv`** | Signed session cookies, stateless OAuth tokens, and `.env` configuration |
+
+---
+
+## How the Pieces Connect
+
+```mermaid
+flowchart LR
+    Phone["Phone Browser / PWA"] -->|"PIN Login & Meal Forms (HTTPS)"| App["FastAPI App on Render"]
+    Gemini["Gemini Mobile & Web App"] -->|"OAuth 2.0 PKCE + MCP (/mcp)"| App
+    App -->|"HTTPS API (sb_secret_...)"| DB[("Supabase Postgres: meals")]
+    App -->|"garminconnect (5-min cache)"| Garmin["Garmin Connect"]
+```
 
 ---
 
