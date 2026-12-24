@@ -44,3 +44,5 @@ create table if not exists public.daily_health_metrics (
 -- Index for fast 7d / 30d / monthly queries on /trends
 create index if not exists idx_daily_health_metrics_date
     on public.daily_health_metrics (date desc);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.daily_health_metrics TO service_role;
