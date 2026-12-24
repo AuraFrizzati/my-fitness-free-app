@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -12,437 +13,384 @@
   <title>Calorie Tracker</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
+
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased selection:bg-emerald-100">
 
   <div class="mx-auto max-w-md px-4 pt-6 pb-12">
 
     {% if not authenticated %}
-      <!-- PIN Lock Screen -->
-      <div class="mt-12 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
-        <div class="mb-6 text-center">
-          <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-2xl">
-            🥗
-          </div>
-          <h1 class="text-xl font-bold tracking-tight text-slate-900">Calorie Tracker</h1>
-          <p class="mt-1 text-sm text-slate-500">Enter your PIN to view and log meals</p>
+    <!-- PIN Lock Screen -->
+    <div class="mt-12 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+      <div class="mb-6 text-center">
+        <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-2xl">
+          🥗
         </div>
-
-        {% if error %}
-          <div class="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 ring-1 ring-rose-200">
-            {{ error }}
-          </div>
-        {% endif %}
-
-        <form action="/login" method="post" class="space-y-4">
-          <div>
-            <label for="pin" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
-              PIN Code
-            </label>
-            <input
-              id="pin"
-              name="pin"
-              type="password"
-              inputmode="numeric"
-              autocomplete="current-password"
-              required
-              autofocus
-              placeholder="••••"
-              class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-center text-2xl tracking-[0.4em] text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
-            />
-          </div>
-          <button
-            type="submit"
-            class="w-full rounded-2xl bg-emerald-600 px-4 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]"
-          >
-            Unlock
-          </button>
-        </form>
+        <h1 class="text-xl font-bold tracking-tight text-slate-900">Calorie Tracker</h1>
+        <p class="mt-1 text-sm text-slate-500">Enter your PIN to view and log meals</p>
       </div>
 
-    {% else %}
-      <!-- Header -->
-      <header class="mb-5 flex items-center justify-between">
+      {% if error %}
+      <div class="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 ring-1 ring-rose-200">
+        {{ error }}
+      </div>
+      {% endif %}
+
+      <form action="/login" method="post" class="space-y-4">
         <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-emerald-600">Today</p>
-          <h1 class="text-xl font-bold tracking-tight text-slate-900">{{ today_display }}</h1>
+          <label for="pin" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+            PIN Code
+          </label>
+          <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" required
+            autofocus placeholder="••••"
+            class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-center text-2xl tracking-[0.4em] text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20" />
         </div>
+        <button type="submit"
+          class="w-full rounded-2xl bg-emerald-600 px-4 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]">
+          Unlock
+        </button>
+      </form>
+    </div>
+
+    {% else %}
+    <!-- Header -->
+    <header class="mb-5 flex items-center justify-between gap-2">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-wider text-emerald-600">Today</p>
+        <h1 class="text-xl font-bold tracking-tight text-slate-900">{{ today_display }}</h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <nav class="flex rounded-xl bg-slate-200/70 p-0.5 text-xs font-medium">
+          <a href="/" class="rounded-lg bg-white px-2.5 py-1 text-slate-900 shadow-sm">Today</a>
+          <a href="/trends" class="rounded-lg px-2.5 py-1 text-slate-600 transition hover:text-slate-900">Trends</a>
+        </nav>
         <form action="/logout" method="post">
-          <button
-            type="submit"
-            class="rounded-xl bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:bg-slate-100"
-          >
+          <button type="submit"
+            class="rounded-xl bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:bg-slate-100">
             Lock
           </button>
         </form>
-      </header>
+      </div>
+    </header>
 
-      {% if db_error %}
-        <div class="mb-4 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200">
-          <p class="font-semibold">Setup Needed</p>
-          <p class="mt-1 text-amber-800">{{ db_error }}</p>
+    {% if db_error %}
+    <div class="mb-4 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200">
+      <p class="font-semibold">Setup Needed</p>
+      <p class="mt-1 text-amber-800">{{ db_error }}</p>
+    </div>
+    {% endif %}
+
+    {% if error %}
+    <div class="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">
+      {{ error }}
+    </div>
+    {% endif %}
+
+    <!-- Daily Summary Card -->
+    <section class="mb-5 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+      <div class="flex items-end justify-between">
+        <div>
+          <p class="text-xs font-medium text-slate-500">Calories</p>
+          <p class="mt-0.5 text-3xl font-bold tracking-tight text-slate-900">
+            {{ total_calories }}
+            <span class="text-base font-medium text-slate-400">/ {{ daily_target }} kcal</span>
+          </p>
         </div>
+        <div class="text-right">
+          <p class="text-xs font-medium text-slate-500">Protein</p>
+          <p class="mt-0.5 text-2xl font-bold tracking-tight text-emerald-600">
+            {{ total_protein }}<span class="text-sm font-medium text-emerald-500"> g</span>
+          </p>
+        </div>
+      </div>
+
+      {% if garmin and (garmin.cycle_phase or garmin.resting_hr or garmin.sleep_hours or garmin.body_battery) %}
+      <div class="mb-4 flex flex-wrap items-center gap-2">
+        {% if garmin.cycle_phase %}
+        <span
+          class="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-800 ring-1 ring-indigo-200/80">
+          {{ garmin.cycle_phase }}{% if garmin.cycle_day %} · Day {{ garmin.cycle_day }}{% endif %}
+        </span>
+        {% endif %}
+        {% if garmin.resting_hr %}
+        <span
+          class="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
+          RHR {{ garmin.resting_hr }} bpm
+        </span>
+        {% endif %}
+        {% if garmin.sleep_hours %}
+        <span
+          class="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
+          Sleep {{ "%.1f"|format(garmin.sleep_hours) }}h
+        </span>
+        {% endif %}
+        {% if garmin.body_battery %}
+        <span
+          class="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
+          Battery {{ garmin.body_battery }}
+        </span>
+        {% endif %}
+      </div>
       {% endif %}
 
-      {% if error %}
-        <div class="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">
-          {{ error }}
+      <!-- Progress Bar -->
+      <div class="mt-4">
+        <div class="h-3 w-full overflow-hidden rounded-full bg-slate-100">
+          <div
+            class="h-full rounded-full transition-all duration-300 {{ 'bg-rose-500' if remaining_calories < 0 else 'bg-emerald-500' }}"
+            style="width: {{ progress_percent }}%;"></div>
         </div>
-      {% endif %}
+        <div class="mt-2 flex items-center justify-between text-xs text-slate-500">
+          <span>{{ raw_percent }}% of daily target</span>
+          {% if remaining_calories >= 0 %}
+          <span class="font-medium text-slate-700">{{ remaining_calories }} kcal left</span>
+          {% else %}
+          <span class="font-medium text-rose-600">{{ remaining_calories | abs }} kcal over</span>
+          {% endif %}
+        </div>
+      </div>
 
-      <!-- Daily Summary Card -->
-      <section class="mb-5 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-        <div class="flex items-end justify-between">
+      {% if garmin and garmin.configured %}
+      <div class="mt-4 border-t border-slate-100 pt-4">
+        {% if garmin.total_burned is not none %}
+        <div class="flex items-center justify-between">
           <div>
-            <p class="text-xs font-medium text-slate-500">Calories</p>
-            <p class="mt-0.5 text-3xl font-bold tracking-tight text-slate-900">
+            <p class="text-xs font-medium text-slate-500">
+              vs. Garmin Burned
+              <span class="text-slate-400">({{ garmin.active_burned }} active)</span>
+            </p>
+            <p class="mt-0.5 text-lg font-bold tracking-tight text-slate-900">
               {{ total_calories }}
-              <span class="text-base font-medium text-slate-400">/ {{ daily_target }} kcal</span>
+              <span class="text-sm font-medium text-slate-400">/ {{ garmin.total_burned }} kcal</span>
             </p>
           </div>
-          <div class="text-right">
-            <p class="text-xs font-medium text-slate-500">Protein</p>
-            <p class="mt-0.5 text-2xl font-bold tracking-tight text-emerald-600">
-              {{ total_protein }}<span class="text-sm font-medium text-emerald-500"> g</span>
-            </p>
-          </div>
+          <a href="/?refresh_garmin=1" title="Refresh Garmin stats"
+            class="rounded-xl bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-200">↻
+            Sync</a>
         </div>
 
-        <!-- Progress Bar -->
-        <div class="mt-4">
+        <div class="mt-2.5">
           <div class="h-3 w-full overflow-hidden rounded-full bg-slate-100">
             <div
-              class="h-full rounded-full transition-all duration-300 {{ 'bg-rose-500' if remaining_calories < 0 else 'bg-emerald-500' }}"
-              style="width: {{ progress_percent }}%;"
-            ></div>
+              class="h-full rounded-full transition-all duration-300 {{ 'bg-rose-500' if net_calories > 0 else 'bg-sky-500' }}"
+              style="width: {{ garmin_progress_percent }}%;"></div>
           </div>
           <div class="mt-2 flex items-center justify-between text-xs text-slate-500">
-            <span>{{ raw_percent }}% of daily target</span>
-            {% if remaining_calories >= 0 %}
-              <span class="font-medium text-slate-700">{{ remaining_calories }} kcal left</span>
-            {% else %}
-              <span class="font-medium text-rose-600">{{ remaining_calories | abs }} kcal over</span>
-            {% endif %}
-          </div>
-        </div>
-
-        {% if garmin and garmin.configured %}
-          <div class="mt-4 border-t border-slate-100 pt-4">
-            {% if garmin.total_burned is not none %}
-              <div class="flex items-center justify-between">
-                <div>
-                  <p class="text-xs font-medium text-slate-500">
-                    vs. Garmin Burned
-                    <span class="text-slate-400">({{ garmin.active_burned }} active)</span>
-                  </p>
-                  <p class="mt-0.5 text-lg font-bold tracking-tight text-slate-900">
-                    {{ total_calories }}
-                    <span class="text-sm font-medium text-slate-400">/ {{ garmin.total_burned }} kcal</span>
-                  </p>
-                </div>
-                <a
-                  href="/?refresh_garmin=1"
-                  title="Refresh Garmin stats"
-                  class="rounded-xl bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-200"
-                >↻ Sync</a>
-              </div>
-
-              <div class="mt-2.5">
-                <div class="h-3 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    class="h-full rounded-full transition-all duration-300 {{ 'bg-rose-500' if net_calories > 0 else 'bg-sky-500' }}"
-                    style="width: {{ garmin_progress_percent }}%;"
-                  ></div>
-                </div>
-                <div class="mt-2 flex items-center justify-between text-xs text-slate-500">
-                  <span>{{ garmin_raw_percent }}% of burned</span>
-                  {% if net_calories <= 0 %}
-                    <span class="font-medium text-emerald-600">{{ net_calories | abs }} kcal deficit</span>
-                  {% else %}
-                    <span class="font-medium text-rose-600">{{ net_calories }} kcal surplus</span>
-                  {% endif %}
-                </div>
-              </div>
-            {% elif garmin.error %}
-              <p class="text-xs text-amber-700">{{ garmin.error }}</p>
-            {% endif %}
-          </div>
-        {% endif %}
-      </section>
-
-      <!-- Macro Breakdown Doughnut Card -->
-      <section class="mb-5 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-        <div class="mb-3 flex items-center justify-between">
-          <h2 class="text-sm font-semibold text-slate-900">Macros Breakdown</h2>
-          <span class="text-xs text-slate-400">% of macro kcal</span>
-        </div>
-
-        <div class="flex items-center gap-5">
-          <!-- SVG Doughnut Chart -->
-          <div class="relative h-28 w-28 shrink-0">
-            <svg viewBox="0 0 100 100" class="h-full w-full -rotate-90">
-              <circle cx="50" cy="50" r="40" fill="none" stroke="#f1f5f9" stroke-width="14" />
-              {% if macro_total_kcal > 0 %}
-                {% if protein_dash > 0 %}
-                  <circle
-                    cx="50" cy="50" r="40" fill="none"
-                    stroke="#10b981" stroke-width="14"
-                    stroke-dasharray="{{ protein_dash }} {{ circumference }}"
-                    stroke-dashoffset="0"
-                  />
-                {% endif %}
-                {% if carbs_dash > 0 %}
-                  <circle
-                    cx="50" cy="50" r="40" fill="none"
-                    stroke="#f59e0b" stroke-width="14"
-                    stroke-dasharray="{{ carbs_dash }} {{ circumference }}"
-                    stroke-dashoffset="-{{ protein_dash }}"
-                  />
-                {% endif %}
-                {% if fat_dash > 0 %}
-                  <circle
-                    cx="50" cy="50" r="40" fill="none"
-                    stroke="#6366f1" stroke-width="14"
-                    stroke-dasharray="{{ fat_dash }} {{ circumference }}"
-                    stroke-dashoffset="-{{ protein_dash + carbs_dash }}"
-                  />
-                {% endif %}
+            <span>{{ garmin_raw_percent }}% of burned</span>
+            {% if net_calories <= 0 %} <span class="font-medium text-emerald-600">{{ net_calories | abs }} kcal
+              deficit</span>
+              {% else %}
+              <span class="font-medium text-rose-600">{{ net_calories }} kcal surplus</span>
               {% endif %}
-            </svg>
-            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span class="text-sm font-bold text-slate-900">{{ total_calories }}</span>
-              <span class="text-[10px] font-medium text-slate-400">kcal</span>
-            </div>
-          </div>
-
-          <!-- Legend -->
-          <div class="flex-1 space-y-2 text-xs">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <span class="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
-                <span class="font-medium text-slate-700">Protein</span>
-              </div>
-              <span class="text-slate-600">
-                <strong class="text-slate-900">{{ total_protein }}g</strong> ({{ protein_pct }}%)
-              </span>
-            </div>
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <span class="h-2.5 w-2.5 rounded-full bg-amber-500"></span>
-                <span class="font-medium text-slate-700">Carbs</span>
-              </div>
-              <span class="text-slate-600">
-                <strong class="text-slate-900">{{ total_carbs }}g</strong> ({{ carbs_pct }}%)
-              </span>
-            </div>
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <span class="h-2.5 w-2.5 rounded-full bg-indigo-500"></span>
-                <span class="font-medium text-slate-700">Fat</span>
-              </div>
-              <span class="text-slate-600">
-                <strong class="text-slate-900">{{ total_fat }}g</strong> ({{ fat_pct }}%)
-              </span>
-            </div>
           </div>
         </div>
-      </section>
-
-      <!-- 7-Day Calorie Trend Line Chart -->
-      <section class="mb-5 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-        <div class="mb-2 flex items-center justify-between">
-          <h2 class="text-sm font-semibold text-slate-900">Last 7 Days</h2>
-          <span class="text-xs text-slate-500">
-            Avg: <strong class="text-slate-700">{{ weekly_avg_calories }} kcal</strong>
-          </span>
-        </div>
-
-        <svg viewBox="0 0 320 120" class="w-full overflow-visible">
-          <!-- Daily target dashed line -->
-          <line
-            x1="14" y1="{{ target_y }}" x2="306" y2="{{ target_y }}"
-            stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 3"
-          />
-          <text x="306" y="{{ target_y - 3 }}" text-anchor="end" font-size="8" fill="#94a3b8">
-            {{ daily_target }}
-          </text>
-
-          <!-- Trend line -->
-          <polyline
-            fill="none"
-            stroke="#10b981"
-            stroke-width="2.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            points="{{ chart_polyline }}"
-          />
-
-          <!-- Data points & labels -->
-          {% for pt in chart_points %}
-            <circle
-              cx="{{ pt.x }}" cy="{{ pt.y }}" r="{{ 4 if pt.is_today else 3 }}"
-              fill="{{ '#059669' if pt.calories > 0 else '#cbd5e1' }}"
-              stroke="#ffffff" stroke-width="1.5"
-            />
-            {% if pt.calories > 0 %}
-              <text
-                x="{{ pt.x }}" y="{{ pt.y - 7 }}"
-                text-anchor="middle" font-size="8" font-weight="600"
-                fill="{{ '#059669' if pt.is_today else '#475569' }}"
-              >{{ pt.calories }}</text>
-            {% endif %}
-            <text
-              x="{{ pt.x }}" y="112"
-              text-anchor="middle" font-size="9"
-              font-weight="{{ '700' if pt.is_today else '500' }}"
-              fill="{{ '#0f172a' if pt.is_today else '#64748b' }}"
-            >{{ pt.label }}</text>
-          {% endfor %}
-        </svg>
-      </section>
-
-      <!-- Quick Add Meal Form -->
-      <section class="mb-6 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-        <h2 class="mb-3.5 text-sm font-semibold text-slate-900">Quick Add Meal</h2>
-        <form action="/add" method="post" class="space-y-3">
-          <div class="grid grid-cols-3 gap-2.5">
-            <div class="col-span-1">
-              <label for="meal_type" class="mb-1 block text-xs font-medium text-slate-500">Meal</label>
-              <select
-                id="meal_type"
-                name="meal_type"
-                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
-              >
-                {% for mtype in meal_types %}
-                  <option value="{{ mtype }}">{{ mtype }}</option>
-                {% endfor %}
-              </select>
-            </div>
-            <div class="col-span-2">
-              <label for="food_name" class="mb-1 block text-xs font-medium text-slate-500">Food</label>
-              <input
-                id="food_name"
-                name="food_name"
-                type="text"
-                required
-                placeholder="e.g. Greek yogurt & berries"
-                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label for="calories" class="mb-1 block text-xs font-medium text-slate-500">Calories (kcal)</label>
-            <input
-              id="calories"
-              name="calories"
-              type="number"
-              inputmode="numeric"
-              min="0"
-              required
-              placeholder="350"
-              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
-            />
-          </div>
-
-          <div class="grid grid-cols-3 gap-2.5">
-            <div>
-              <label for="protein" class="mb-1 block text-xs font-medium text-slate-500">Protein (g)</label>
-              <input
-                id="protein"
-                name="protein"
-                type="number"
-                inputmode="decimal"
-                step="0.1"
-                min="0"
-                value="0"
-                placeholder="25"
-                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
-              />
-            </div>
-            <div>
-              <label for="carbs" class="mb-1 block text-xs font-medium text-slate-500">Carbs (g)</label>
-              <input
-                id="carbs"
-                name="carbs"
-                type="number"
-                inputmode="decimal"
-                step="0.1"
-                min="0"
-                value="0"
-                placeholder="40"
-                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
-              />
-            </div>
-            <div>
-              <label for="fat" class="mb-1 block text-xs font-medium text-slate-500">Fat (g)</label>
-              <input
-                id="fat"
-                name="fat"
-                type="number"
-                inputmode="decimal"
-                step="0.1"
-                min="0"
-                value="0"
-                placeholder="12"
-                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            class="mt-1 w-full rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]"
-          >
-            + Add Meal
-          </button>
-        </form>
-      </section>
-
-      <!-- Today's Logged Meals -->
-      <section>
-        <div class="mb-3 flex items-center justify-between px-1">
-          <h2 class="text-sm font-semibold text-slate-900">Today's Meals</h2>
-          <span class="text-xs text-slate-500">{{ meals | length }} logged</span>
-        </div>
-
-        {% if meals %}
-          <ul class="space-y-2.5">
-            {% for meal in meals %}
-              <li class="flex items-center justify-between gap-3 rounded-2xl bg-white p-3.5 shadow-sm ring-1 ring-slate-200/80">
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <span class="inline-block rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                      {{ meal.meal_type }}
-                    </span>
-                    <p class="truncate text-sm font-medium text-slate-900">{{ meal.food_name }}</p>
-                  </div>
-                  <p class="mt-1 text-xs text-slate-500">
-                    <span class="font-semibold text-slate-700">{{ meal.calories }} kcal</span>
-                    · {{ meal.protein or 0 }}g P · {{ meal.carbs or 0 }}g C · {{ meal.fat or 0 }}g F
-                  </p>
-                </div>
-
-                <form action="/delete/{{ meal.id }}" method="post">
-                  <button
-                    type="submit"
-                    aria-label="Delete {{ meal.food_name }}"
-                    class="rounded-xl px-2.5 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50 active:bg-rose-100"
-                  >
-                    Delete
-                  </button>
-                </form>
-              </li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <div class="rounded-3xl border border-dashed border-slate-200 bg-white/60 p-8 text-center">
-            <p class="text-sm font-medium text-slate-600">No meals logged today yet</p>
-            <p class="mt-1 text-xs text-slate-400">Use the form above to add your first meal.</p>
-          </div>
+        {% elif garmin.error %}
+        <p class="text-xs text-amber-700">{{ garmin.error }}</p>
         {% endif %}
-      </section>
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- Macro Breakdown Doughnut Card -->
+    <section class="mb-5 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+      <div class="mb-3 flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-900">Macros Breakdown</h2>
+        <span class="text-xs text-slate-400">% of macro kcal</span>
+      </div>
+
+      <div class="flex items-center gap-5">
+        <!-- SVG Doughnut Chart -->
+        <div class="relative h-28 w-28 shrink-0">
+          <svg viewBox="0 0 100 100" class="h-full w-full -rotate-90">
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#f1f5f9" stroke-width="14" />
+            {% if macro_total_kcal > 0 %}
+            {% if protein_dash > 0 %}
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#10b981" stroke-width="14"
+              stroke-dasharray="{{ protein_dash }} {{ circumference }}" stroke-dashoffset="0" />
+            {% endif %}
+            {% if carbs_dash > 0 %}
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#f59e0b" stroke-width="14"
+              stroke-dasharray="{{ carbs_dash }} {{ circumference }}" stroke-dashoffset="-{{ protein_dash }}" />
+            {% endif %}
+            {% if fat_dash > 0 %}
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#6366f1" stroke-width="14"
+              stroke-dasharray="{{ fat_dash }} {{ circumference }}"
+              stroke-dashoffset="-{{ protein_dash + carbs_dash }}" />
+            {% endif %}
+            {% endif %}
+          </svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+            <span class="text-sm font-bold text-slate-900">{{ total_calories }}</span>
+            <span class="text-[10px] font-medium text-slate-400">kcal</span>
+          </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="flex-1 space-y-2 text-xs">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+              <span class="font-medium text-slate-700">Protein</span>
+            </div>
+            <span class="text-slate-600">
+              <strong class="text-slate-900">{{ total_protein }}g</strong> ({{ protein_pct }}%)
+            </span>
+          </div>
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="h-2.5 w-2.5 rounded-full bg-amber-500"></span>
+              <span class="font-medium text-slate-700">Carbs</span>
+            </div>
+            <span class="text-slate-600">
+              <strong class="text-slate-900">{{ total_carbs }}g</strong> ({{ carbs_pct }}%)
+            </span>
+          </div>
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="h-2.5 w-2.5 rounded-full bg-indigo-500"></span>
+              <span class="font-medium text-slate-700">Fat</span>
+            </div>
+            <span class="text-slate-600">
+              <strong class="text-slate-900">{{ total_fat }}g</strong> ({{ fat_pct }}%)
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7-Day Calorie Trend Line Chart -->
+    <section class="mb-5 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+      <div class="mb-2 flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-900">Last 7 Days</h2>
+        <span class="text-xs text-slate-500">
+          Avg: <strong class="text-slate-700">{{ weekly_avg_calories }} kcal</strong>
+        </span>
+      </div>
+
+      <svg viewBox="0 0 320 120" class="w-full overflow-visible">
+        <!-- Daily target dashed line -->
+        <line x1="14" y1="{{ target_y }}" x2="306" y2="{{ target_y }}" stroke="#cbd5e1" stroke-width="1"
+          stroke-dasharray="4 3" />
+        <text x="306" y="{{ target_y - 3 }}" text-anchor="end" font-size="8" fill="#94a3b8">
+          {{ daily_target }}
+        </text>
+
+        <!-- Trend line -->
+        <polyline fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+          points="{{ chart_polyline }}" />
+
+        <!-- Data points & labels -->
+        {% for pt in chart_points %}
+        <circle cx="{{ pt.x }}" cy="{{ pt.y }}" r="{{ 4 if pt.is_today else 3 }}"
+          fill="{{ '#059669' if pt.calories > 0 else '#cbd5e1' }}" stroke="#ffffff" stroke-width="1.5" />
+        {% if pt.calories > 0 %}
+        <text x="{{ pt.x }}" y="{{ pt.y - 7 }}" text-anchor="middle" font-size="8" font-weight="600"
+          fill="{{ '#059669' if pt.is_today else '#475569' }}">{{ pt.calories }}</text>
+        {% endif %}
+        <text x="{{ pt.x }}" y="112" text-anchor="middle" font-size="9"
+          font-weight="{{ '700' if pt.is_today else '500' }}" fill="{{ '#0f172a' if pt.is_today else '#64748b' }}">{{
+          pt.label }}</text>
+        {% endfor %}
+      </svg>
+    </section>
+
+    <!-- Quick Add Meal Form -->
+    <section class="mb-6 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
+      <h2 class="mb-3.5 text-sm font-semibold text-slate-900">Quick Add Meal</h2>
+      <form action="/add" method="post" class="space-y-3">
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="col-span-1">
+            <label for="meal_type" class="mb-1 block text-xs font-medium text-slate-500">Meal</label>
+            <select id="meal_type" name="meal_type"
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white">
+              {% for mtype in meal_types %}
+              <option value="{{ mtype }}">{{ mtype }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-span-2">
+            <label for="food_name" class="mb-1 block text-xs font-medium text-slate-500">Food</label>
+            <input id="food_name" name="food_name" type="text" required placeholder="e.g. Greek yogurt & berries"
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white" />
+          </div>
+        </div>
+
+        <div>
+          <label for="calories" class="mb-1 block text-xs font-medium text-slate-500">Calories (kcal)</label>
+          <input id="calories" name="calories" type="number" inputmode="numeric" min="0" required placeholder="350"
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white" />
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label for="protein" class="mb-1 block text-xs font-medium text-slate-500">Protein (g)</label>
+            <input id="protein" name="protein" type="number" inputmode="decimal" step="0.1" min="0" value="0"
+              placeholder="25"
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white" />
+          </div>
+          <div>
+            <label for="carbs" class="mb-1 block text-xs font-medium text-slate-500">Carbs (g)</label>
+            <input id="carbs" name="carbs" type="number" inputmode="decimal" step="0.1" min="0" value="0"
+              placeholder="40"
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white" />
+          </div>
+          <div>
+            <label for="fat" class="mb-1 block text-xs font-medium text-slate-500">Fat (g)</label>
+            <input id="fat" name="fat" type="number" inputmode="decimal" step="0.1" min="0" value="0" placeholder="12"
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white" />
+          </div>
+        </div>
+
+        <button type="submit"
+          class="mt-1 w-full rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]">
+          + Add Meal
+        </button>
+      </form>
+    </section>
+
+    <!-- Today's Logged Meals -->
+    <section>
+      <div class="mb-3 flex items-center justify-between px-1">
+        <h2 class="text-sm font-semibold text-slate-900">Today's Meals</h2>
+        <span class="text-xs text-slate-500">{{ meals | length }} logged</span>
+      </div>
+
+      {% if meals %}
+      <ul class="space-y-2.5">
+        {% for meal in meals %}
+        <li
+          class="flex items-center justify-between gap-3 rounded-2xl bg-white p-3.5 shadow-sm ring-1 ring-slate-200/80">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="inline-block rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                {{ meal.meal_type }}
+              </span>
+              <p class="truncate text-sm font-medium text-slate-900">{{ meal.food_name }}</p>
+            </div>
+            <p class="mt-1 text-xs text-slate-500">
+              <span class="font-semibold text-slate-700">{{ meal.calories }} kcal</span>
+              · {{ meal.protein or 0 }}g P · {{ meal.carbs or 0 }}g C · {{ meal.fat or 0 }}g F
+            </p>
+          </div>
+
+          <form action="/delete/{{ meal.id }}" method="post">
+            <button type="submit" aria-label="Delete {{ meal.food_name }}"
+              class="rounded-xl px-2.5 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50 active:bg-rose-100">
+              Delete
+            </button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="rounded-3xl border border-dashed border-slate-200 bg-white/60 p-8 text-center">
+        <p class="text-sm font-medium text-slate-600">No meals logged today yet</p>
+        <p class="mt-1 text-xs text-slate-400">Use the form above to add your first meal.</p>
+      </div>
+      {% endif %}
+    </section>
     {% endif %}
 
   </div>
 </body>
+
 </html>
