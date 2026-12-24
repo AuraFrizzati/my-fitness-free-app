@@ -383,8 +383,7 @@ def trends_page(request: Request, days: int = 30):
     return templates.TemplateResponse(
         request=request,
         name="trends.html",
-        {
-            "request": request,
+        context={
             "window": window,
             "summary": summary,
             "phase_summary": phase_summary,
