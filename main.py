@@ -272,7 +272,7 @@ def trends_page(request: Request, days: int = 30):
         try:
             meals_res = (
                 supabase.table("meals")
-                .select("date, calories, protein_g")
+                .select("date, calories, protein")
                 .gte("date", f"{start_iso}T00:00:00+00:00")
                 .execute()
             )
@@ -297,7 +297,7 @@ def trends_page(request: Request, days: int = 30):
             continue
         entry = meals_by_day.setdefault(d, {"calories": 0.0, "protein": 0.0})
         entry["calories"] += float(row.get("calories") or 0)
-        entry["protein"] += float(row.get("protein_g") or 0)
+        entry["protein"] += float(row.get("protein") or 0)
 
     health_by_day = {str(r["date"]): r for r in health_rows}
 
