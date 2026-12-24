@@ -10,6 +10,7 @@ import base64
 import hashlib
 import hmac
 import html
+import json
 import os
 import secrets
 from datetime import date, timedelta
@@ -572,6 +573,16 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
         supabase.table("meals").delete().eq("id", meal_id).execute()
         return f"Deleted meal id={meal_id}.", False
 
+    if name == "get_health_and_nutrition_history":
+        try:
+            days = int(args.get("days", 14) or 14)
+        except (TypeError, ValueError):
+            return "Invalid days parameter.", True
+        result = get_health_and_nutrition_history(days=days)
+        if "error" in result:
+            return str(result["error"]), True
+        return json.dumps(result, indent=2), False
+
     return f"Unknown tool: {name}", True
 
 
@@ -671,7 +682,7 @@ def get_health_and_nutrition_history(days: int = 14) -> dict[str, Any]:
     try:
         meals_res = (
             supabase.table("meals")
-            .select("date, calories, protein_g, carbs_g, fat_g")
+            .select("date, calories, protein, carbs, fat")
             .gte("date", start_iso)
             .execute()
         )
@@ -706,9 +717,9 @@ def get_health_and_nutrition_history(days: int = 14) -> dict[str, Any]:
             {"calories": 0.0, "protein_g": 0.0, "carbs_g": 0.0, "fat_g": 0.0},
         )
         bucket["calories"] += float(row.get("calories") or 0)
-        bucket["protein_g"] += float(row.get("protein_g") or 0)
-        bucket["carbs_g"] += float(row.get("carbs_g") or 0)
-        bucket["fat_g"] += float(row.get("fat_g") or 0)
+        bucket["protein_g"] += float(row.get("protein") or 0)
+        bucket["carbs_g"] += float(row.get("carbs") or 0)
+        bucket["fat_g"] += float(row.get("fat") or 0)
 
     health_by_day = {str(r["date"]): r for r in health_rows}
 
