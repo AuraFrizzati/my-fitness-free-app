@@ -181,27 +181,52 @@
             {% endif %}
         </section>
 
-        <!-- 3. Protein, Sleep & Calories -->
+        <!-- 3. Protein / Calories & Sleep -->
         <section class="mb-4 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-            <div class="mb-2 flex items-center justify-between">
-                <h2 class="text-sm font-semibold text-slate-900">Protein, Sleep &amp; Calories</h2>
-                <span class="text-[11px] text-slate-400">g · hrs · kcal</span>
+            <div class="mb-2 flex items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-slate-900">Nutrition &amp; Sleep</h2>
+                <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-medium">
+                    <button type="button" id="psc-btn-protein" onclick="setPscMode('protein')"
+                        class="rounded-md bg-white px-2 py-0.5 text-slate-900 shadow-sm transition">Protein (g)</button>
+                    <button type="button" id="psc-btn-calories" onclick="setPscMode('calories')"
+                        class="rounded-md px-2 py-0.5 text-slate-500 transition hover:text-slate-900">Calories</button>
+                </div>
             </div>
-            {% if prot_bars or sleep_dots or eaten_dots %}
+            {% if prot_bars or eaten_bars_psc or sleep_dots %}
             <svg viewBox="0 0 340 125" class="w-full overflow-visible">
-                {% for tick in prot_y_ticks %}
-                <line x1="30" y1="{{ tick.y }}" x2="310" y2="{{ tick.y }}" stroke="#e2e8f0" stroke-width="1"
-                    stroke-dasharray="3 3" />
-                <text x="26" y="{{ tick.y + 3 }}" text-anchor="end" font-size="8" fill="#10b981">{{ tick.label }}</text>
-                {% endfor %}
+                <!-- Protein mode (bars + left Y-axis) -->
+                <g id="psc-protein-group">
+                    {% for tick in prot_y_ticks %}
+                    <line x1="30" y1="{{ tick.y }}" x2="310" y2="{{ tick.y }}" stroke="#e2e8f0" stroke-width="1"
+                        stroke-dasharray="3 3" />
+                    <text x="26" y="{{ tick.y + 3 }}" text-anchor="end" font-size="8" fill="#10b981">{{ tick.label }}</text>
+                    {% endfor %}
+                    {% for b in prot_bars %}
+                    <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2"
+                        fill="#10b981" fill-opacity="0.35">
+                        <title>{{ b.date }} Protein: {{ b.val }}g</title>
+                    </rect>
+                    {% endfor %}
+                </g>
+
+                <!-- Calories mode (bars + left Y-axis) -->
+                <g id="psc-calories-group" class="hidden">
+                    {% for tick in eaten_y_ticks %}
+                    <line x1="30" y1="{{ tick.y }}" x2="310" y2="{{ tick.y }}" stroke="#e2e8f0" stroke-width="1"
+                        stroke-dasharray="3 3" />
+                    <text x="26" y="{{ tick.y + 3 }}" text-anchor="end" font-size="8" fill="#f59e0b">{{ tick.label }}</text>
+                    {% endfor %}
+                    {% for b in eaten_bars_psc %}
+                    <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2"
+                        fill="#f59e0b" fill-opacity="0.35">
+                        <title>{{ b.date }} Calories: {{ b.val }} kcal</title>
+                    </rect>
+                    {% endfor %}
+                </g>
+
+                <!-- Shared Sleep line + right Y-axis + X-axis -->
                 {% for tick in sleep_y_ticks %}
                 <text x="314" y="{{ tick.y + 3 }}" text-anchor="start" font-size="8" fill="#6366f1">{{ tick.label }}</text>
-                {% endfor %}
-                {% for b in prot_bars %}
-                <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2"
-                    fill="#10b981" fill-opacity="0.35">
-                    <title>{{ b.date }} Protein: {{ b.val }}g</title>
-                </rect>
                 {% endfor %}
                 {% for seg in sleep_lines %}
                 <polyline fill="none" stroke="#6366f1" stroke-width="1.6" stroke-linecap="round"
@@ -210,24 +235,34 @@
                 {% for dx, dy in sleep_dots %}
                 <circle cx="{{ dx }}" cy="{{ dy }}" r="2" fill="#6366f1" />
                 {% endfor %}
-                {% for seg in eaten_lines %}
-                <polyline fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="3 2"
-                    stroke-linecap="round" stroke-linejoin="round" points="{{ seg }}" />
-                {% endfor %}
-                {% for dx, dy in eaten_dots %}
-                <circle cx="{{ dx }}" cy="{{ dy }}" r="1.8" fill="#f59e0b" />
-                {% endfor %}
                 {% for xt in x_ticks %}
                 <text x="{{ xt.x }}" y="114" text-anchor="middle" font-size="8" fill="#64748b">{{ xt.label }}</text>
                 {% endfor %}
             </svg>
             <div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-sm bg-emerald-500/50"></i>Protein (g)</span>
+                <span id="psc-legend-protein" class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-sm bg-emerald-500/50"></i>Protein (g)</span>
+                <span id="psc-legend-calories" class="hidden inline-flex items-center gap-1"><i class="h-2 w-2 rounded-sm bg-amber-500/50"></i>Calories (kcal)</span>
                 <span class="inline-flex items-center gap-1"><span class="h-0.5 w-3 bg-indigo-500"></span>Sleep (h)</span>
-                <span class="inline-flex items-center gap-1"><span class="h-0.5 w-3 border-t-2 border-dashed border-amber-500"></span>Calories</span>
             </div>
+            <script>
+                function setPscMode(mode) {
+                    const isProt = mode === 'protein';
+                    document.getElementById('psc-protein-group').classList.toggle('hidden', !isProt);
+                    document.getElementById('psc-calories-group').classList.toggle('hidden', isProt);
+                    document.getElementById('psc-legend-protein').classList.toggle('hidden', !isProt);
+                    document.getElementById('psc-legend-calories').classList.toggle('hidden', isProt);
+                    const btnP = document.getElementById('psc-btn-protein');
+                    const btnC = document.getElementById('psc-btn-calories');
+                    btnP.className = isProt
+                        ? 'rounded-md bg-white px-2 py-0.5 text-slate-900 shadow-sm transition'
+                        : 'rounded-md px-2 py-0.5 text-slate-500 transition hover:text-slate-900';
+                    btnC.className = !isProt
+                        ? 'rounded-md bg-white px-2 py-0.5 text-slate-900 shadow-sm transition'
+                        : 'rounded-md px-2 py-0.5 text-slate-500 transition hover:text-slate-900';
+                }
+            </script>
             {% else %}
-            <p class="py-6 text-center text-xs text-slate-400">No protein or sleep data in this window.</p>
+            <p class="py-6 text-center text-xs text-slate-400">No nutrition or sleep data in this window.</p>
             {% endif %}
         </section>
 

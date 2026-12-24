@@ -559,14 +559,15 @@ def trends_page(request: Request, days: int = 30):
             net_pts.append((cx, _cal_y(d["net"])) if d["net"] is not None else None)
     net_lines, net_dots = _build_segments(net_pts)
 
-    # 3) Protein, Sleep & Calories (bars for protein g, line for sleep h on right axis, line for calories eaten)
+    # 3) Protein / Calories & Sleep (bars for protein g OR calories kcal on left axis, line for sleep h on right axis)
     prot_vals = [d["protein"] for d in daily_series if d["protein"] is not None]
     sleep_vals = [d["sleep"] for d in daily_series if d["sleep"] is not None]
     eaten_only_vals = [d["eaten"] for d in daily_series if d["eaten"] is not None]
     prot_bars = []
+    eaten_bars_psc = []
     sleep_pts: list[Optional[tuple[float, float]]] = []
-    eaten_line_pts: list[Optional[tuple[float, float]]] = []
     prot_y_ticks: list[dict[str, Any]] = []
+    eaten_y_ticks: list[dict[str, Any]] = []
     sleep_y_ticks: list[dict[str, Any]] = []
     if prot_vals or sleep_vals or eaten_only_vals:
         p_max = max(prot_vals + [80])
@@ -575,6 +576,9 @@ def trends_page(request: Request, days: int = 30):
         for val in (0, round(p_max / 2), round(p_max)):
             py = round(y_bottom - (val / max(p_max, 1)) * y_span, 1)
             prot_y_ticks.append({"y": py, "label": f"{val}g"})
+        for val in (0, round(k_max / 2), round(k_max)):
+            ky = round(y_bottom - (val / max(k_max, 1)) * y_span, 1)
+            eaten_y_ticks.append({"y": ky, "label": f"{val}"})
         for val in (0, round(s_max / 2, 1), round(s_max, 1)):
             sy = round(y_bottom - (val / max(s_max, 0.1)) * y_span, 1)
             sleep_y_ticks.append({"y": sy, "label": f"{val}h"})
@@ -590,10 +594,18 @@ def trends_page(request: Request, days: int = 30):
                     "val": d["protein"],
                     "date": d["label"],
                 })
+            if d["eaten"] is not None:
+                eh = max(2.0, round((d["eaten"] / max(k_max, 1)) * y_span, 1))
+                eaten_bars_psc.append({
+                    "x": round(cx - bar_w / 2, 1),
+                    "y": round(y_bottom - eh, 1),
+                    "w": bar_w,
+                    "h": eh,
+                    "val": d["eaten"],
+                    "date": d["label"],
+                })
             sleep_pts.append((cx, round(y_bottom - (d["sleep"] / max(s_max, 0.1)) * y_span, 1)) if d["sleep"] is not None else None)
-            eaten_line_pts.append((cx, round(y_bottom - (d["eaten"] / max(k_max, 1)) * y_span, 1)) if d["eaten"] is not None else None)
     sleep_lines, sleep_dots = _build_segments(sleep_pts)
-    eaten_lines, eaten_dots = _build_segments(eaten_line_pts)
 
     # 4) Running & Recovery (bars for running km, line for Body Battery 0-100 on right axis)
     run_vals = [d["run_km"] for d in daily_series if d["run_km"] is not None]
@@ -642,11 +654,11 @@ def trends_page(request: Request, days: int = 30):
             "cal_y_ticks": cal_y_ticks,
             "net_zero_y": net_zero_y,
             "prot_bars": prot_bars,
+            "eaten_bars_psc": eaten_bars_psc,
             "sleep_lines": sleep_lines,
             "sleep_dots": sleep_dots,
-            "eaten_lines": eaten_lines,
-            "eaten_dots": eaten_dots,
             "prot_y_ticks": prot_y_ticks,
+            "eaten_y_ticks": eaten_y_ticks,
             "sleep_y_ticks": sleep_y_ticks,
             "run_bars": run_bars,
             "bb_lines": bb_lines,
