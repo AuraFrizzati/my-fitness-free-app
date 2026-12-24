@@ -381,7 +381,8 @@ def trends_page(request: Request, days: int = 30):
             svg_rhr_points.append((x, y, daily_series[i]["cycle_phase"], v))
 
     return templates.TemplateResponse(
-        "trends.html",
+        request=request,
+        name="trends.html",
         {
             "request": request,
             "window": window,
