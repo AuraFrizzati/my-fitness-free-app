@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#059669" />
+    <title>Health Trends · Calorie Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+    <div class="mx-auto max-w-md px-4 pt-6 pb-12">
+        <!-- Header -->
+        <header class="mb-5 flex items-center justify-between gap-2">
+            <div>
+                <p class="text-xs font-semibold uppercase tracking-wider text-emerald-600">Insights</p>
+                <h1 class="text-xl font-bold tracking-tight text-slate-900">{{ window }}-Day Trends</h1>
+            </div>
+            <div class="flex items-center gap-2">
+                <nav class="flex rounded-xl bg-slate-200/70 p-0.5 text-xs font-medium">
+                    <a href="/" class="rounded-lg px-2.5 py-1 text-slate-600 transition hover:text-slate-900">Today</a>
+                    <a href="/trends?days={{ window }}"
+                        class="rounded-lg bg-white px-2.5 py-1 text-slate-900 shadow-sm">Trends</a>
+                </nav>
+            </div>
+        </header>
+
+        <!-- 7d / 30d toggle -->
+        <div class="mb-4 flex gap-2">
+            <a href="/trends?days=7"
+                class="rounded-xl px-3.5 py-1.5 text-xs font-semibold transition {% if window == 7 %}bg-emerald-600 text-white shadow-sm{% else %}bg-white text-slate-600 ring-1 ring-slate-200{% endif %}">7
+                Days</a>
+            <a href="/trends?days=30"
+                class="rounded-xl px-3.5 py-1.5 text-xs font-semibold transition {% if window == 30 %}bg-emerald-600 text-white shadow-sm{% else %}bg-white text-slate-600 ring-1 ring-slate-200{% endif %}">30
+                Days</a>
+        </div>
+
+        {% if db_error %}
+        <div class="mb-4 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200">
+            {{ db_error }}
+        </div>
+        {% endif %}
+
+        <!-- Summary Cards -->
+        <section class="mb-5 grid grid-cols-2 gap-3">
+            <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+                <p class="text-xs font-medium text-slate-500">Avg Eaten / Burned</p>
+                <p class="mt-1 text-lg font-bold text-slate-900">
+                    {{ summary.avg_eaten|int if summary.avg_eaten else "—" }}
+                    <span class="text-sm font-normal text-slate-400">/ {{ summary.avg_burned|int if summary.avg_burned
+                        else "—" }}</span>
+                </p>
+                <p class="text-[11px] text-slate-400">kcal per day</p>
+            </div>
+
+            <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+                <p class="text-xs font-medium text-slate-500">Total Running</p>
+                <p class="mt-1 text-lg font-bold text-slate-900">{{ summary.total_run_km }} <span
+                        class="text-sm font-normal text-slate-400">km</span></p>
+                <p class="text-[11px] text-slate-400">last {{ window }} days</p>
+            </div>
+
+            <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+                <p class="text-xs font-medium text-slate-500">Avg Sleep / Protein</p>
+                <p class="mt-1 text-lg font-bold text-slate-900">
+                    {{ summary.avg_sleep if summary.avg_sleep else "—" }}<span
+                        class="text-sm font-normal text-slate-400">h</span>
+                    <span class="text-slate-300">·</span>
+                    {{ summary.avg_protein|int if summary.avg_protein else "—" }}<span
+                        class="text-sm font-normal text-slate-400">g</span>
+                </p>
+            </div>
+
+            <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+                <p class="text-xs font-medium text-slate-500">Avg Resting HR</p>
+                <p class="mt-1 text-lg font-bold text-slate-900">{{ summary.avg_rhr if summary.avg_rhr else "—" }} <span
+                        class="text-sm font-normal text-slate-400">bpm</span></p>
+            </div>
+        </section>
+
+        <!-- Resting HR Trend SVG -->
+        <section class="mb-5 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+            <div class="mb-2 flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-slate-900">Resting HR &amp; Cycle Phase</h2>
+                <span class="text-[11px] text-slate-400">bpm</span>
+            </div>
+            {% if svg_rhr_points %}
+            <svg viewBox="0 0 320 100" class="w-full h-28 overflow-visible">
+                <polyline fill="none" stroke="#4477AA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                    points="{{ svg_rhr_polyline }}" />
+                {% set phase_colors = {
+                "Menstrual": "#EE6677",
+                "Follicular": "#228833",
+                "Ovulation": "#CCBB44",
+                "Luteal": "#AA3377"
+                } %}
+                {% for x, y, phase, val in svg_rhr_points %}
+                <circle cx="{{ x }}" cy="{{ y }}" r="3.2" fill="{{ phase_colors.get(phase, '#4477AA') }}" stroke="white"
+                    stroke-width="1">
+                    <title>{{ val }} bpm ({{ phase or "Unknown" }})</title>
+                </circle>
+                {% endfor %}
+            </svg>
+            <div class="mt-2 flex flex-wrap gap-3 text-[11px] text-slate-500">
+                <span class="inline-flex items-center gap-1"><i
+                        class="h-2 w-2 rounded-full bg-[#EE6677]"></i>Menstrual</span>
+                <span class="inline-flex items-center gap-1"><i
+                        class="h-2 w-2 rounded-full bg-[#228833]"></i>Follicular</span>
+                <span class="inline-flex items-center gap-1"><i
+                        class="h-2 w-2 rounded-full bg-[#CCBB44]"></i>Ovulation</span>
+                <span class="inline-flex items-center gap-1"><i
+                        class="h-2 w-2 rounded-full bg-[#AA3377]"></i>Luteal</span>
+            </div>
+            {% else %}
+            <p class="py-6 text-center text-xs text-slate-400">Run <code>backfill_garmin.py</code> to populate Resting
+                HR history.</p>
+            {% endif %}
+        </section>
+
+        <!-- Cycle Phase Breakdown -->
+        <section class="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+            <h2 class="mb-3 text-sm font-semibold text-slate-900">Cycle Phase Averages</h2>
+            {% if phase_summary %}
+            <div class="space-y-2">
+                {% for row in phase_summary %}
+                <div class="flex items-center justify-between rounded-2xl bg-slate-50 px-3 py-2.5 text-xs">
+                    <div>
+                        <p class="font-semibold text-slate-900">{{ row.phase }}</p>
+                        <p class="text-[11px] text-slate-400">{{ row.days }} day{{ 's' if row.days != 1 else '' }}</p>
+                    </div>
+                    <div class="text-right tabular-nums text-slate-700">
+                        <p>RHR <strong>{{ row.avg_rhr if row.avg_rhr else "—" }}</strong> · Sleep <strong>{{
+                                row.avg_sleep if row.avg_sleep else "—" }}h</strong></p>
+                        <p class="text-[11px] text-slate-500">
+                            Eaten {{ row.avg_eaten|int if row.avg_eaten else "—" }} · Net {{ row.avg_net|int if
+                            row.avg_net else "—" }} kcal
+                        </p>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="py-4 text-center text-xs text-slate-400">No cycle phase data recorded in this window yet.</p>
+            {% endif %}
+        </section>
+    </div>
+</body>
+
+</html>
