@@ -70,7 +70,9 @@ def main() -> None:
                 f"  [OK] {iso} | kcal={payload['total_burned']} | "
                 f"RHR={payload['resting_hr']} | HRV={payload['hrv_score']} | "
                 f"VO2={payload['vo2_max']} | FA={payload['fitness_age']} | "
-                f"wt={payload['weight_kg']}kg | sleep={payload['sleep_hours']}h | "
+                f"wt={payload['weight_kg']}kg | bmi={payload['bmi']} | "
+                f"fat={payload['body_fat_pct']}% | muscle={payload['muscle_mass_kg']}kg | "
+                f"bone={payload['bone_mass_kg']}kg | sleep={payload['sleep_hours']}h | "
                 f"run={payload['running_distance_km']}km | "
                 f"cycle={payload['cycle_phase']} (d{payload['cycle_day']})"
             )
