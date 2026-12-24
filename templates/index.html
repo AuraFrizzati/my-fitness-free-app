@@ -149,14 +149,14 @@
         </div>
       </div>
 
-      {% if garmin and garmin.configured %}
+      {% if garmin and (garmin.total_burned is not none or garmin.error) %}
       <div class="mt-4 border-t border-slate-100 pt-4">
         {% if garmin.total_burned is not none %}
         <div class="flex items-center justify-between">
           <div>
             <p class="text-xs font-medium text-slate-500">
               vs. Garmin Burned
-              <span class="text-slate-400">({{ garmin.active_burned }} active)</span>
+              {% if garmin.active_burned is not none %}<span class="text-slate-400">({{ garmin.active_burned }} active)</span>{% endif %}
             </p>
             <p class="mt-0.5 text-lg font-bold tracking-tight text-slate-900">
               {{ total_calories }}
