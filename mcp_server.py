@@ -348,30 +348,6 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "get_nutrition_history",
-        "description": (
-            "Get daily calorie and macronutrient totals over a past date range "
-            "(up to 90 days) to analyze diet and health patterns."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "days": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 90,
-                    "default": 7,
-                    "description": "Number of days to look back including today (default 7, max 90).",
-                },
-                "include_meals": {
-                    "type": "boolean",
-                    "default": False,
-                    "description": "If true, also list individual meals for each day.",
-                },
-            },
-        },
-    },
-    {
         "name": "delete_meal",
         "description": "Delete a logged meal by its numeric ID.",
         "inputSchema": {
@@ -386,26 +362,31 @@ MCP_TOOLS = [
         },
     },
     {
-    "name": "get_health_and_nutrition_history",
-    "description": (
-        "Return daily nutrition totals alongside Garmin recovery, activity, "
-        "and menstrual cycle metrics for the last N days (default: 14, max: 90). "
-        "Use this to analyze patterns between calorie intake, macros, running "
-        "distance, sleep, resting heart rate, HRV, body battery, and cycle phase."
-    ),
-    "inputSchema": {
-        "type": "object",
-        "properties": {
-            "days": {
-                "type": "integer",
-                "description": "Number of past days to retrieve (1-90, default 14).",
-                "minimum": 1,
-                "maximum": 90,
-                "default": 14,
-            }
+        "name": "get_health_and_nutrition_history",
+        "description": (
+            "Return daily nutrition totals (and optionally individual meals) alongside "
+            "Garmin recovery, activity, body composition, and menstrual cycle metrics "
+            "for the last N days (default: 14, no upper cap). Use this to analyze diet, "
+            "calorie intake, macros, running distance, sleep, resting heart rate, HRV, "
+            "body battery, VO2 max, fitness age, weight/body composition, and cycle phase."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "description": "Number of past days to retrieve including today (default 14, >= 1).",
+                    "minimum": 1,
+                    "default": 14,
+                },
+                "include_meals": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "If true, also include individual logged meals for each day.",
+                },
+            },
+            "additionalProperties": False,
         },
-        "additionalProperties": False,
-    },
     },
 ]
 
@@ -499,72 +480,6 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
             )
         return "\n".join(lines), False
 
-    if name == "get_nutrition_history":
-        try:
-            days = int(args.get("days", 7) or 7)
-        except (TypeError, ValueError):
-            return "Invalid days parameter.", True
-        days = max(1, min(90, days))
-        include_meals = bool(args.get("include_meals", False))
-
-        end_date = date.today()
-        start_date = end_date - timedelta(days=days - 1)
-        res = (
-            supabase.table("meals")
-            .select("*")
-            .gte("date", start_date.isoformat())
-            .lte("date", end_date.isoformat())
-            .order("date", desc=True)
-            .order("id", desc=True)
-            .execute()
-        )
-        rows = res.data or []
-
-        by_day: dict[str, list[dict[str, Any]]] = {}
-        for r in rows:
-            d = str(r.get("date") or "")
-            by_day.setdefault(d, []).append(r)
-
-        day_summaries = []
-        for offset in range(days):
-            d_iso = (end_date - timedelta(days=offset)).isoformat()
-            day_rows = by_day.get(d_iso, [])
-            if not day_rows:
-                continue
-            cal = sum(int(m.get("calories") or 0) for m in day_rows)
-            prot = round(sum(float(m.get("protein") or 0) for m in day_rows), 1)
-            carbs = round(sum(float(m.get("carbs") or 0) for m in day_rows), 1)
-            fat = round(sum(float(m.get("fat") or 0) for m in day_rows), 1)
-            day_summaries.append((d_iso, cal, prot, carbs, fat, day_rows))
-
-        logged_count = len(day_summaries)
-        if logged_count == 0:
-            return f"No meals logged between {start_date.isoformat()} and {end_date.isoformat()}.", False
-
-        avg_cal = round(sum(d[1] for d in day_summaries) / logged_count)
-        avg_prot = round(sum(d[2] for d in day_summaries) / logged_count, 1)
-        avg_carbs = round(sum(d[3] for d in day_summaries) / logged_count, 1)
-        avg_fat = round(sum(d[4] for d in day_summaries) / logged_count, 1)
-
-        lines = [
-            f"Nutrition history ({start_date.isoformat()} to {end_date.isoformat()}, {logged_count}/{days} days logged):",
-            f"Daily target: {_daily_target} kcal",
-            f"Daily averages (on logged days): {avg_cal} kcal, {avg_prot}g protein, {avg_carbs}g carbs, {avg_fat}g fat",
-            "Daily breakdown:",
-        ]
-        for d_iso, cal, prot, carbs, fat, day_rows in day_summaries:
-            lines.append(
-                f"- {d_iso}: {cal} kcal | {prot}g P, {carbs}g C, {fat}g F ({len(day_rows)} meals)"
-            )
-            if include_meals:
-                for m in day_rows:
-                    lines.append(
-                        f"    • {m.get('meal_type')}: {m.get('food_name')} "
-                        f"({m.get('calories')} kcal, {m.get('protein') or 0}g P, "
-                        f"{m.get('carbs') or 0}g C, {m.get('fat') or 0}g F)"
-                    )
-        return "\n".join(lines), False
-
     if name == "delete_meal":
         try:
             meal_id = int(args.get("meal_id"))
@@ -578,7 +493,8 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
             days = int(args.get("days", 14) or 14)
         except (TypeError, ValueError):
             return "Invalid days parameter.", True
-        result = get_health_and_nutrition_history(days=days)
+        include_meals = bool(args.get("include_meals", False))
+        result = get_health_and_nutrition_history(days=days, include_meals=include_meals)
         if "error" in result:
             return str(result["error"]), True
         return json.dumps(result, indent=2), False
@@ -662,15 +578,13 @@ async def mcp_post(request: Request):
     )
 
 
-def get_health_and_nutrition_history(days: int = 14) -> dict[str, Any]:
+def get_health_and_nutrition_history(days: int = 14, include_meals: bool = False) -> dict[str, Any]:
     """
-    Return daily nutrition totals alongside Garmin recovery, activity,
-    and menstrual cycle metrics for the last `days` days (default: 14, max: 90).
-
-    Use this to analyze patterns between calorie intake, macros, running
-    distance, sleep, resting heart rate, HRV, body battery, and cycle phase.
+    Return daily nutrition totals (and optionally individual meals) alongside
+    Garmin recovery, activity, body composition, and menstrual cycle metrics
+    for the last `days` days (default: 14, no upper cap).
     """
-    window = max(1, min(int(days), 90))
+    window = max(1, int(days))
     today = date.today()
     start_date = today - timedelta(days=window - 1)
     start_iso = start_date.isoformat()
@@ -680,10 +594,18 @@ def get_health_and_nutrition_history(days: int = 14) -> dict[str, Any]:
         return {"error": "Supabase client is not configured."}
 
     try:
+        meal_cols = (
+            "id, date, meal_type, food_name, calories, protein, carbs, fat"
+            if include_meals
+            else "date, calories, protein, carbs, fat"
+        )
         meals_res = (
             supabase.table("meals")
-            .select("date, calories, protein, carbs, fat")
+            .select(meal_cols)
             .gte("date", start_iso)
+            .order("date", desc=False)
+            .order("id", desc=False)
+            .limit(10000)
             .execute()
         )
         meals_rows = meals_res.data or []
@@ -703,25 +625,38 @@ def get_health_and_nutrition_history(days: int = 14) -> dict[str, Any]:
             )
             .gte("date", start_iso)
             .order("date", desc=False)
+            .limit(5000)
             .execute()
         )
         health_rows = health_res.data or []
-    except Exception as exc:
+    except Exception:
         # Gracefully fall back to meals only if the table isn't populated yet
         health_rows = []
 
     # Aggregate meals by date
-    meals_by_day: dict[str, dict[str, float]] = {}
+    meals_by_day: dict[str, dict[str, Any]] = {}
     for row in meals_rows:
         d = str(row.get("date"))
         bucket = meals_by_day.setdefault(
             d,
-            {"calories": 0.0, "protein_g": 0.0, "carbs_g": 0.0, "fat_g": 0.0},
+            {"calories": 0.0, "protein_g": 0.0, "carbs_g": 0.0, "fat_g": 0.0, "items": []},
         )
         bucket["calories"] += float(row.get("calories") or 0)
         bucket["protein_g"] += float(row.get("protein") or 0)
         bucket["carbs_g"] += float(row.get("carbs") or 0)
         bucket["fat_g"] += float(row.get("fat") or 0)
+        if include_meals:
+            bucket["items"].append(
+                {
+                    "id": row.get("id"),
+                    "meal_type": row.get("meal_type"),
+                    "food_name": row.get("food_name"),
+                    "calories": int(row.get("calories") or 0),
+                    "protein_g": round(float(row.get("protein") or 0), 1),
+                    "carbs_g": round(float(row.get("carbs") or 0), 1),
+                    "fat_g": round(float(row.get("fat") or 0), 1),
+                }
+            )
 
     health_by_day = {str(r["date"]): r for r in health_rows}
 
@@ -766,6 +701,8 @@ def get_health_and_nutrition_history(days: int = 14) -> dict[str, Any]:
             "muscle_mass_kg": float(h["muscle_mass_kg"]) if h.get("muscle_mass_kg") is not None else None,
             "bone_mass_kg": float(h["bone_mass_kg"]) if h.get("bone_mass_kg") is not None else None,
         }
+        if include_meals:
+            record["meals"] = m["items"] if m else []
         daily_records.append(record)
 
         phase = record["cycle_phase"]
