@@ -345,7 +345,8 @@ def trends_page(request: Request, days: int = 30):
             meals_res = (
                 supabase.table("meals")
                 .select("date, calories, protein")
-                .gte("date", f"{start_iso}T00:00:00+00:00")
+                .gte("date", start_iso)
+                .lte("date", today.isoformat())
                 .execute()
             )
             meals_rows = meals_res.data or []
@@ -387,7 +388,8 @@ def trends_page(request: Request, days: int = 30):
         net = (eaten - burned) if (eaten is not None and burned is not None) else None
         rhr = h.get("resting_hr")
         sleep = float(h["sleep_hours"]) if h.get("sleep_hours") is not None else None
-        run_km = float(h["running_distance_km"]) if h.get("running_distance_km") is not None else 0.0
+        run_km = float(h["running_distance_km"]) if h.get("running_distance_km") is not None else None
+        body_battery = h.get("body_battery")
         phase = h.get("cycle_phase")
 
         daily_series.append({
@@ -400,6 +402,7 @@ def trends_page(request: Request, days: int = 30):
             "rhr": rhr,
             "sleep": sleep,
             "run_km": run_km,
+            "body_battery": body_battery,
             "cycle_phase": phase,
         })
 
@@ -425,7 +428,7 @@ def trends_page(request: Request, days: int = 30):
         "avg_protein": _avg([d["protein"] for d in daily_series if d["protein"] is not None]),
         "avg_sleep": _avg([d["sleep"] for d in daily_series if d["sleep"] is not None]),
         "avg_rhr": _avg([d["rhr"] for d in daily_series if d["rhr"] is not None]),
-        "total_run_km": round(sum(d["run_km"] for d in daily_series), 1),
+        "total_run_km": round(sum(d["run_km"] for d in daily_series if d["run_km"] is not None), 1),
     }
 
     phase_order = ["Menstrual", "Follicular", "Ovulation", "Luteal"]
@@ -442,17 +445,185 @@ def trends_page(request: Request, days: int = 30):
                 "avg_net": _avg(b["net"]),
             })
 
-    # Pre-compute SVG polyline points for Resting HR (color-blind-safe Paul Tol blue)
-    rhr_vals = [(i, d["rhr"]) for i, d in enumerate(daily_series) if d["rhr"] is not None]
-    svg_rhr_points = []
-    if len(rhr_vals) >= 2:
-        min_r = min(v for _, v in rhr_vals) - 1
-        max_r = max(v for _, v in rhr_vals) + 1
-        span = max(max_r - min_r, 1)
-        for i, v in rhr_vals:
-            x = round((i / max(window - 1, 1)) * 320, 1)
-            y = round(90 - ((v - min_r) / span) * 76, 1)
-            svg_rhr_points.append((x, y, daily_series[i]["cycle_phase"], v))
+    # Shared SVG geometry (viewBox 340 x 125) for all 4 stacked /trends charts
+    x_left, x_right = 30.0, 310.0
+    y_top, y_bottom = 14.0, 98.0
+    y_span = y_bottom - y_top
+    step_w = (x_right - x_left) / max(window, 1)
+    bar_w = round(max(3.5, min(24.0, step_w * 0.68)), 1)
+    half_bar_w = round(max(2.0, min(11.0, step_w * 0.34)), 1)
+
+    def _day_x(idx: int) -> float:
+        return round(x_left + (idx + 0.5) * step_w, 1)
+
+    def _build_segments(points: list[Optional[tuple[float, float]]]) -> tuple[list[str], list[tuple[float, float]]]:
+        """Split a series with None gaps into contiguous polyline strings + isolated dots."""
+        polylines: list[str] = []
+        dots: list[tuple[float, float]] = []
+        current: list[tuple[float, float]] = []
+        for pt in points:
+            if pt is None:
+                if len(current) >= 2:
+                    polylines.append(" ".join(f"{px},{py}" for px, py in current))
+                elif len(current) == 1:
+                    dots.append(current[0])
+                current = []
+            else:
+                current.append(pt)
+                dots.append(pt)
+        if len(current) >= 2:
+            polylines.append(" ".join(f"{px},{py}" for px, py in current))
+        return polylines, dots
+
+    if window == 7:
+        x_ticks = [{"x": _day_x(i), "label": daily_series[i]["label"]} for i in range(window)]
+    else:
+        tick_indices = [0, 7, 14, 21, window - 1]
+        x_ticks = [{"x": _day_x(i), "label": daily_series[i]["label"]} for i in tick_indices]
+
+    # 1) Resting HR & Cycle Phase (bar chart + 7-day rolling avg line + Y-axis)
+    rhr_raw = [d["rhr"] for d in daily_series if d["rhr"] is not None]
+    rhr_bars = []
+    rhr_avg7_pts: list[Optional[tuple[float, float]]] = []
+    rhr_y_ticks: list[dict[str, Any]] = []
+    if rhr_raw:
+        rhr_min = max(30, int(min(rhr_raw)) - 3)
+        rhr_max = int(max(rhr_raw)) + 2
+        rhr_span = max(rhr_max - rhr_min, 1)
+        rhr_mid = round((rhr_min + rhr_max) / 2)
+        for val in (rhr_min, rhr_mid, rhr_max):
+            ty = round(y_bottom - ((val - rhr_min) / rhr_span) * y_span, 1)
+            rhr_y_ticks.append({"y": ty, "label": str(val)})
+        for i, d in enumerate(daily_series):
+            cx = _day_x(i)
+            if d["rhr"] is not None:
+                bh = max(3.0, round(((d["rhr"] - rhr_min) / rhr_span) * y_span, 1))
+                by = round(y_bottom - bh, 1)
+                rhr_bars.append({
+                    "x": round(cx - bar_w / 2, 1),
+                    "y": by,
+                    "w": bar_w,
+                    "h": bh,
+                    "phase": d["cycle_phase"],
+                    "val": d["rhr"],
+                    "date": d["label"],
+                })
+            # 7-day rolling average
+            win_vals = [daily_series[j]["rhr"] for j in range(max(0, i - 6), i + 1) if daily_series[j]["rhr"] is not None]
+            if d["rhr"] is not None and win_vals:
+                avg7 = sum(win_vals) / len(win_vals)
+                ay = round(y_bottom - ((avg7 - rhr_min) / rhr_span) * y_span, 1)
+                rhr_avg7_pts.append((cx, ay))
+            else:
+                rhr_avg7_pts.append(None)
+    rhr_avg7_lines, _ = _build_segments(rhr_avg7_pts)
+
+    # 2) Calories & Net Balance (eaten + burned bars, net kcal line)
+    cal_vals = [d["eaten"] for d in daily_series if d["eaten"] is not None] + [d["burned"] for d in daily_series if d["burned"] is not None]
+    net_vals = [d["net"] for d in daily_series if d["net"] is not None]
+    cal_bars = []
+    net_pts: list[Optional[tuple[float, float]]] = []
+    cal_y_ticks: list[dict[str, Any]] = []
+    net_zero_y: Optional[float] = None
+    if cal_vals or net_vals:
+        c_min = min([0] + net_vals)
+        c_max = max([DAILY_CALORIE_TARGET] + cal_vals + net_vals + [100])
+        c_span = max(c_max - c_min, 1)
+        def _cal_y(v: float) -> float:
+            return round(y_bottom - ((v - c_min) / c_span) * y_span, 1)
+        net_zero_y = _cal_y(0)
+        for val in (round(c_min), round((c_min + c_max) / 2), round(c_max)):
+            cal_y_ticks.append({"y": _cal_y(val), "label": str(val)})
+        for i, d in enumerate(daily_series):
+            cx = _day_x(i)
+            e_y = e_h = b_y = b_h = None
+            if d["burned"] is not None and d["burned"] > 0:
+                b_y = _cal_y(d["burned"])
+                b_h = max(2.0, round(net_zero_y - b_y, 1))
+            if d["eaten"] is not None and d["eaten"] > 0:
+                e_y = _cal_y(d["eaten"])
+                e_h = max(2.0, round(net_zero_y - e_y, 1))
+            cal_bars.append({
+                "cx": cx,
+                "e_x": round(cx - half_bar_w, 1),
+                "b_x": cx,
+                "w": half_bar_w,
+                "e_y": e_y,
+                "e_h": e_h,
+                "b_y": b_y,
+                "b_h": b_h,
+                "eaten": d["eaten"],
+                "burned": d["burned"],
+                "date": d["label"],
+            })
+            net_pts.append((cx, _cal_y(d["net"])) if d["net"] is not None else None)
+    net_lines, net_dots = _build_segments(net_pts)
+
+    # 3) Protein, Sleep & Calories (bars for protein g, line for sleep h on right axis, line for calories eaten)
+    prot_vals = [d["protein"] for d in daily_series if d["protein"] is not None]
+    sleep_vals = [d["sleep"] for d in daily_series if d["sleep"] is not None]
+    eaten_only_vals = [d["eaten"] for d in daily_series if d["eaten"] is not None]
+    prot_bars = []
+    sleep_pts: list[Optional[tuple[float, float]]] = []
+    eaten_line_pts: list[Optional[tuple[float, float]]] = []
+    prot_y_ticks: list[dict[str, Any]] = []
+    sleep_y_ticks: list[dict[str, Any]] = []
+    if prot_vals or sleep_vals or eaten_only_vals:
+        p_max = max(prot_vals + [80])
+        s_max = max(sleep_vals + [10.0])
+        k_max = max(eaten_only_vals + [DAILY_CALORIE_TARGET])
+        for val in (0, round(p_max / 2), round(p_max)):
+            py = round(y_bottom - (val / max(p_max, 1)) * y_span, 1)
+            prot_y_ticks.append({"y": py, "label": f"{val}g"})
+        for val in (0, round(s_max / 2, 1), round(s_max, 1)):
+            sy = round(y_bottom - (val / max(s_max, 0.1)) * y_span, 1)
+            sleep_y_ticks.append({"y": sy, "label": f"{val}h"})
+        for i, d in enumerate(daily_series):
+            cx = _day_x(i)
+            if d["protein"] is not None:
+                ph = max(2.0, round((d["protein"] / max(p_max, 1)) * y_span, 1))
+                prot_bars.append({
+                    "x": round(cx - bar_w / 2, 1),
+                    "y": round(y_bottom - ph, 1),
+                    "w": bar_w,
+                    "h": ph,
+                    "val": d["protein"],
+                    "date": d["label"],
+                })
+            sleep_pts.append((cx, round(y_bottom - (d["sleep"] / max(s_max, 0.1)) * y_span, 1)) if d["sleep"] is not None else None)
+            eaten_line_pts.append((cx, round(y_bottom - (d["eaten"] / max(k_max, 1)) * y_span, 1)) if d["eaten"] is not None else None)
+    sleep_lines, sleep_dots = _build_segments(sleep_pts)
+    eaten_lines, eaten_dots = _build_segments(eaten_line_pts)
+
+    # 4) Running & Recovery (bars for running km, line for Body Battery 0-100 on right axis)
+    run_vals = [d["run_km"] for d in daily_series if d["run_km"] is not None]
+    bb_vals = [d["body_battery"] for d in daily_series if d["body_battery"] is not None]
+    run_bars = []
+    bb_pts: list[Optional[tuple[float, float]]] = []
+    run_y_ticks: list[dict[str, Any]] = []
+    bb_y_ticks: list[dict[str, Any]] = []
+    if run_vals or bb_vals:
+        r_max = max(run_vals + [5.0])
+        for val in (0, round(r_max / 2, 1), round(r_max, 1)):
+            ry = round(y_bottom - (val / max(r_max, 0.1)) * y_span, 1)
+            run_y_ticks.append({"y": ry, "label": f"{val}"})
+        for val in (0, 50, 100):
+            by = round(y_bottom - (val / 100.0) * y_span, 1)
+            bb_y_ticks.append({"y": by, "label": str(val)})
+        for i, d in enumerate(daily_series):
+            cx = _day_x(i)
+            if d["run_km"] is not None and d["run_km"] > 0:
+                rh = max(2.0, round((d["run_km"] / max(r_max, 0.1)) * y_span, 1))
+                run_bars.append({
+                    "x": round(cx - bar_w / 2, 1),
+                    "y": round(y_bottom - rh, 1),
+                    "w": bar_w,
+                    "h": rh,
+                    "val": d["run_km"],
+                    "date": d["label"],
+                })
+            bb_pts.append((cx, round(y_bottom - (d["body_battery"] / 100.0) * y_span, 1)) if d["body_battery"] is not None else None)
+    bb_lines, bb_dots = _build_segments(bb_pts)
 
     return templates.TemplateResponse(
         request=request,
@@ -461,8 +632,27 @@ def trends_page(request: Request, days: int = 30):
             "window": window,
             "summary": summary,
             "phase_summary": phase_summary,
-            "svg_rhr_points": svg_rhr_points,
-            "svg_rhr_polyline": " ".join(f"{x},{y}" for x, y, _, _ in svg_rhr_points),
+            "x_ticks": x_ticks,
+            "rhr_bars": rhr_bars,
+            "rhr_avg7_lines": rhr_avg7_lines,
+            "rhr_y_ticks": rhr_y_ticks,
+            "cal_bars": cal_bars,
+            "net_lines": net_lines,
+            "net_dots": net_dots,
+            "cal_y_ticks": cal_y_ticks,
+            "net_zero_y": net_zero_y,
+            "prot_bars": prot_bars,
+            "sleep_lines": sleep_lines,
+            "sleep_dots": sleep_dots,
+            "eaten_lines": eaten_lines,
+            "eaten_dots": eaten_dots,
+            "prot_y_ticks": prot_y_ticks,
+            "sleep_y_ticks": sleep_y_ticks,
+            "run_bars": run_bars,
+            "bb_lines": bb_lines,
+            "bb_dots": bb_dots,
+            "run_y_ticks": run_y_ticks,
+            "bb_y_ticks": bb_y_ticks,
             "db_error": db_error,
         },
     )

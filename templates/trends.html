@@ -80,30 +80,40 @@
             </div>
         </section>
 
-        <!-- Resting HR Trend SVG -->
-        <section class="mb-5 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+        <!-- 1. Resting HR & Cycle Phase Bar Chart -->
+        <section class="mb-4 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
             <div class="mb-2 flex items-center justify-between">
                 <h2 class="text-sm font-semibold text-slate-900">Resting HR &amp; Cycle Phase</h2>
-                <span class="text-[11px] text-slate-400">bpm</span>
+                <span class="text-[11px] text-slate-400">bpm · 7d avg</span>
             </div>
-            {% if svg_rhr_points %}
-            <svg viewBox="0 0 320 100" class="w-full h-28 overflow-visible">
-                <polyline fill="none" stroke="#4477AA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                    points="{{ svg_rhr_polyline }}" />
-                {% set phase_colors = {
-                "Menstrual": "#EE6677",
-                "Follicular": "#228833",
-                "Ovulation": "#CCBB44",
-                "Luteal": "#AA3377"
-                } %}
-                {% for x, y, phase, val in svg_rhr_points %}
-                <circle cx="{{ x }}" cy="{{ y }}" r="3.2" fill="{{ phase_colors.get(phase, '#4477AA') }}" stroke="white"
-                    stroke-width="1">
-                    <title>{{ val }} bpm ({{ phase or "Unknown" }})</title>
-                </circle>
+            {% if rhr_bars %}
+            {% set phase_colors = {
+            "Menstrual": "#EE6677",
+            "Follicular": "#228833",
+            "Ovulation": "#CCBB44",
+            "Luteal": "#AA3377"
+            } %}
+            <svg viewBox="0 0 340 125" class="w-full overflow-visible">
+                {% for tick in rhr_y_ticks %}
+                <line x1="30" y1="{{ tick.y }}" x2="310" y2="{{ tick.y }}" stroke="#e2e8f0" stroke-width="1"
+                    stroke-dasharray="3 3" />
+                <text x="26" y="{{ tick.y + 3 }}" text-anchor="end" font-size="8" fill="#94a3b8">{{ tick.label }}</text>
+                {% endfor %}
+                {% for b in rhr_bars %}
+                <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2"
+                    fill="{{ phase_colors.get(b.phase, '#4477AA') }}" fill-opacity="0.85">
+                    <title>{{ b.date }}: {{ b.val }} bpm ({{ b.phase or "Unknown" }})</title>
+                </rect>
+                {% endfor %}
+                {% for seg in rhr_avg7_lines %}
+                <polyline fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round"
+                    stroke-linejoin="round" points="{{ seg }}" />
+                {% endfor %}
+                {% for xt in x_ticks %}
+                <text x="{{ xt.x }}" y="114" text-anchor="middle" font-size="8" fill="#64748b">{{ xt.label }}</text>
                 {% endfor %}
             </svg>
-            <div class="mt-2 flex flex-wrap gap-3 text-[11px] text-slate-500">
+            <div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
                 <span class="inline-flex items-center gap-1"><i
                         class="h-2 w-2 rounded-full bg-[#EE6677]"></i>Menstrual</span>
                 <span class="inline-flex items-center gap-1"><i
@@ -112,12 +122,160 @@
                         class="h-2 w-2 rounded-full bg-[#CCBB44]"></i>Ovulation</span>
                 <span class="inline-flex items-center gap-1"><i
                         class="h-2 w-2 rounded-full bg-[#AA3377]"></i>Luteal</span>
+                <span class="inline-flex items-center gap-1"><span class="h-0.5 w-3 bg-slate-900"></span>7d avg</span>
             </div>
             {% else %}
             <p class="py-6 text-center text-xs text-slate-400">Run <code>backfill_garmin.py</code> to populate Resting
                 HR history.</p>
             {% endif %}
         </section>
+
+        <!-- 2. Calories & Net Balance -->
+        <section class="mb-4 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+            <div class="mb-2 flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-slate-900">Calories &amp; Net Balance</h2>
+                <span class="text-[11px] text-slate-400">kcal</span>
+            </div>
+            {% if cal_bars %}
+            <svg viewBox="0 0 340 125" class="w-full overflow-visible">
+                {% for tick in cal_y_ticks %}
+                <line x1="30" y1="{{ tick.y }}" x2="310" y2="{{ tick.y }}" stroke="#e2e8f0" stroke-width="1"
+                    stroke-dasharray="3 3" />
+                <text x="26" y="{{ tick.y + 3 }}" text-anchor="end" font-size="8" fill="#94a3b8">{{ tick.label }}</text>
+                {% endfor %}
+                {% if net_zero_y is not none %}
+                <line x1="30" y1="{{ net_zero_y }}" x2="310" y2="{{ net_zero_y }}" stroke="#94a3b8" stroke-width="1" />
+                {% endif %}
+                {% for b in cal_bars %}
+                {% if b.b_h %}
+                <rect x="{{ b.b_x }}" y="{{ b.b_y }}" width="{{ b.w }}" height="{{ b.b_h }}" rx="1.5"
+                    fill="#94a3b8" fill-opacity="0.45">
+                    <title>{{ b.date }} Burned: {{ b.burned }} kcal</title>
+                </rect>
+                {% endif %}
+                {% if b.e_h %}
+                <rect x="{{ b.e_x }}" y="{{ b.e_y }}" width="{{ b.w }}" height="{{ b.e_h }}" rx="1.5"
+                    fill="#10b981">
+                    <title>{{ b.date }} Eaten: {{ b.eaten }} kcal</title>
+                </rect>
+                {% endif %}
+                {% endfor %}
+                {% for seg in net_lines %}
+                <polyline fill="none" stroke="#f43f5e" stroke-width="1.6" stroke-linecap="round"
+                    stroke-linejoin="round" points="{{ seg }}" />
+                {% endfor %}
+                {% for dx, dy in net_dots %}
+                <circle cx="{{ dx }}" cy="{{ dy }}" r="2" fill="#f43f5e" />
+                {% endfor %}
+                {% for xt in x_ticks %}
+                <text x="{{ xt.x }}" y="114" text-anchor="middle" font-size="8" fill="#64748b">{{ xt.label }}</text>
+                {% endfor %}
+            </svg>
+            <div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-sm bg-emerald-500"></i>Eaten</span>
+                <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-sm bg-slate-400/60"></i>Burned</span>
+                <span class="inline-flex items-center gap-1"><span class="h-0.5 w-3 bg-rose-500"></span>Net kcal</span>
+            </div>
+            {% else %}
+            <p class="py-6 text-center text-xs text-slate-400">No calorie data in this window.</p>
+            {% endif %}
+        </section>
+
+        <!-- 3. Protein, Sleep & Calories -->
+        <section class="mb-4 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+            <div class="mb-2 flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-slate-900">Protein, Sleep &amp; Calories</h2>
+                <span class="text-[11px] text-slate-400">g · hrs · kcal</span>
+            </div>
+            {% if prot_bars or sleep_dots or eaten_dots %}
+            <svg viewBox="0 0 340 125" class="w-full overflow-visible">
+                {% for tick in prot_y_ticks %}
+                <line x1="30" y1="{{ tick.y }}" x2="310" y2="{{ tick.y }}" stroke="#e2e8f0" stroke-width="1"
+                    stroke-dasharray="3 3" />
+                <text x="26" y="{{ tick.y + 3 }}" text-anchor="end" font-size="8" fill="#10b981">{{ tick.label }}</text>
+                {% endfor %}
+                {% for tick in sleep_y_ticks %}
+                <text x="314" y="{{ tick.y + 3 }}" text-anchor="start" font-size="8" fill="#6366f1">{{ tick.label }}</text>
+                {% endfor %}
+                {% for b in prot_bars %}
+                <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2"
+                    fill="#10b981" fill-opacity="0.35">
+                    <title>{{ b.date }} Protein: {{ b.val }}g</title>
+                </rect>
+                {% endfor %}
+                {% for seg in sleep_lines %}
+                <polyline fill="none" stroke="#6366f1" stroke-width="1.6" stroke-linecap="round"
+                    stroke-linejoin="round" points="{{ seg }}" />
+                {% endfor %}
+                {% for dx, dy in sleep_dots %}
+                <circle cx="{{ dx }}" cy="{{ dy }}" r="2" fill="#6366f1" />
+                {% endfor %}
+                {% for seg in eaten_lines %}
+                <polyline fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="3 2"
+                    stroke-linecap="round" stroke-linejoin="round" points="{{ seg }}" />
+                {% endfor %}
+                {% for dx, dy in eaten_dots %}
+                <circle cx="{{ dx }}" cy="{{ dy }}" r="1.8" fill="#f59e0b" />
+                {% endfor %}
+                {% for xt in x_ticks %}
+                <text x="{{ xt.x }}" y="114" text-anchor="middle" font-size="8" fill="#64748b">{{ xt.label }}</text>
+                {% endfor %}
+            </svg>
+            <div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-sm bg-emerald-500/50"></i>Protein (g)</span>
+                <span class="inline-flex items-center gap-1"><span class="h-0.5 w-3 bg-indigo-500"></span>Sleep (h)</span>
+                <span class="inline-flex items-center gap-1"><span class="h-0.5 w-3 border-t-2 border-dashed border-amber-500"></span>Calories</span>
+            </div>
+            {% else %}
+            <p class="py-6 text-center text-xs text-slate-400">No protein or sleep data in this window.</p>
+            {% endif %}
+        </section>
+
+        <!-- 4. Running & Recovery -->
+        <section class="mb-4 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+            <div class="mb-2 flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-slate-900">Running &amp; Recovery</h2>
+                <span class="text-[11px] text-slate-400">km · Body Battery</span>
+            </div>
+            {% if run_bars or bb_dots %}
+            <svg viewBox="0 0 340 125" class="w-full overflow-visible">
+                {% for tick in run_y_ticks %}
+                <line x1="30" y1="{{ tick.y }}" x2="310" y2="{{ tick.y }}" stroke="#e2e8f0" stroke-width="1"
+                    stroke-dasharray="3 3" />
+                <text x="26" y="{{ tick.y + 3 }}" text-anchor="end" font-size="8" fill="#0ea5e9">{{ tick.label }}km</text>
+                {% endfor %}
+                {% for tick in bb_y_ticks %}
+                <text x="314" y="{{ tick.y + 3 }}" text-anchor="start" font-size="8" fill="#8b5cf6">{{ tick.label }}</text>
+                {% endfor %}
+                {% for b in run_bars %}
+                <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2"
+                    fill="#0ea5e9" fill-opacity="0.75">
+                    <title>{{ b.date }} Run: {{ b.val }} km</title>
+                </rect>
+                {% endfor %}
+                {% for seg in bb_lines %}
+                <polyline fill="none" stroke="#8b5cf6" stroke-width="1.6" stroke-linecap="round"
+                    stroke-linejoin="round" points="{{ seg }}" />
+                {% endfor %}
+                {% for dx, dy in bb_dots %}
+                <circle cx="{{ dx }}" cy="{{ dy }}" r="2" fill="#8b5cf6" />
+                {% endfor %}
+                {% for xt in x_ticks %}
+                <text x="{{ xt.x }}" y="114" text-anchor="middle" font-size="8" fill="#64748b">{{ xt.label }}</text>
+                {% endfor %}
+            </svg>
+            <div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-sm bg-sky-500"></i>Running (km)</span>
+                <span class="inline-flex items-center gap-1"><span class="h-0.5 w-3 bg-violet-500"></span>Body Battery</span>
+            </div>
+            {% else %}
+            <p class="py-6 text-center text-xs text-slate-400">No running or recovery data in this window.</p>
+            {% endif %}
+        </section>
+
+        <p class="mb-5 px-1 text-[11px] text-slate-400">
+            Note: Gaps indicate days with missing Garmin syncs or no/incomplete meal logs rather than zero values.
+        </p>
 
         <!-- Cycle Phase Breakdown -->
         <section class="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
