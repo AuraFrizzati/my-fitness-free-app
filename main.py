@@ -272,8 +272,8 @@ def trends_page(request: Request, days: int = 30):
         try:
             meals_res = (
                 supabase.table("meals")
-                .select("meal_date, calories, protein_g")
-                .gte("meal_date", start_iso)
+                .select("created_at, calories, protein_g")
+                .gte("created_at", f"{start_iso}T00:00:00+00:00")
                 .execute()
             )
             meals_rows = meals_res.data or []
@@ -292,7 +292,9 @@ def trends_page(request: Request, days: int = 30):
     # Group meal totals by date
     meals_by_day: dict[str, dict[str, float]] = {}
     for row in meals_rows:
-        d = str(row.get("meal_date"))
+        d = str(row.get("created_at") or "")[:10]  # YYYY-MM-DD
+        if not d:
+            continue
         entry = meals_by_day.setdefault(d, {"calories": 0.0, "protein": 0.0})
         entry["calories"] += float(row.get("calories") or 0)
         entry["protein"] += float(row.get("protein_g") or 0)
