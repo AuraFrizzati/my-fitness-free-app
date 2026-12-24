@@ -78,6 +78,26 @@
                 <p class="mt-1 text-lg font-bold text-slate-900">{{ summary.avg_rhr if summary.avg_rhr else "—" }} <span
                         class="text-sm font-normal text-slate-400">bpm</span></p>
             </div>
+
+            <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+                <p class="text-xs font-medium text-slate-500">Avg Weight / BMI</p>
+                <p class="mt-1 text-lg font-bold text-slate-900">
+                    {{ "%.1f"|format(summary.avg_weight) if summary.avg_weight else "—" }}<span
+                        class="text-sm font-normal text-slate-400">kg</span>
+                    <span class="text-slate-300">·</span>
+                    {{ "%.1f"|format(summary.avg_bmi) if summary.avg_bmi else "—" }}
+                </p>
+            </div>
+
+            <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
+                <p class="text-xs font-medium text-slate-500">Avg VO2 / Fitness Age</p>
+                <p class="mt-1 text-lg font-bold text-slate-900">
+                    {{ "%.1f"|format(summary.avg_vo2_max) if summary.avg_vo2_max else "—" }}
+                    <span class="text-slate-300">·</span>
+                    {{ "%.1f"|format(summary.avg_fitness_age) if summary.avg_fitness_age else "—" }}<span
+                        class="text-sm font-normal text-slate-400">y</span>
+                </p>
+            </div>
         </section>
 
         <!-- 1. Resting HR & Cycle Phase Bar Chart -->
@@ -268,19 +288,21 @@
 
         <!-- 4. Running & Recovery -->
         <section class="mb-4 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-            <div class="mb-2 flex items-center justify-between">
+            <div class="mb-2 flex items-center justify-between gap-2">
                 <h2 class="text-sm font-semibold text-slate-900">Running &amp; Recovery</h2>
-                <span class="text-[11px] text-slate-400">km · Body Battery</span>
+                <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-medium">
+                    <button type="button" id="rr-btn-bb" onclick="setRrMode('bb')"
+                        class="rounded-md bg-white px-2 py-0.5 text-slate-900 shadow-sm transition">Body Battery</button>
+                    <button type="button" id="rr-btn-hrv" onclick="setRrMode('hrv')"
+                        class="rounded-md px-2 py-0.5 text-slate-500 transition hover:text-slate-900">HRV (ms)</button>
+                </div>
             </div>
-            {% if run_bars or bb_dots %}
+            {% if run_bars or bb_dots or hrv_dots %}
             <svg viewBox="0 0 340 125" class="w-full overflow-visible">
                 {% for tick in run_y_ticks %}
                 <line x1="30" y1="{{ tick.y }}" x2="310" y2="{{ tick.y }}" stroke="#e2e8f0" stroke-width="1"
                     stroke-dasharray="3 3" />
                 <text x="26" y="{{ tick.y + 3 }}" text-anchor="end" font-size="8" fill="#0ea5e9">{{ tick.label }}km</text>
-                {% endfor %}
-                {% for tick in bb_y_ticks %}
-                <text x="314" y="{{ tick.y + 3 }}" text-anchor="start" font-size="8" fill="#8b5cf6">{{ tick.label }}</text>
                 {% endfor %}
                 {% for b in run_bars %}
                 <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2"
@@ -288,21 +310,61 @@
                     <title>{{ b.date }} Run: {{ b.val }} km</title>
                 </rect>
                 {% endfor %}
-                {% for seg in bb_lines %}
-                <polyline fill="none" stroke="#8b5cf6" stroke-width="1.6" stroke-linecap="round"
-                    stroke-linejoin="round" points="{{ seg }}" />
-                {% endfor %}
-                {% for dx, dy in bb_dots %}
-                <circle cx="{{ dx }}" cy="{{ dy }}" r="2" fill="#8b5cf6" />
-                {% endfor %}
+
+                <!-- Body Battery line + right Y-axis -->
+                <g id="rr-bb-group">
+                    {% for tick in bb_y_ticks %}
+                    <text x="314" y="{{ tick.y + 3 }}" text-anchor="start" font-size="8" fill="#8b5cf6">{{ tick.label }}</text>
+                    {% endfor %}
+                    {% for seg in bb_lines %}
+                    <polyline fill="none" stroke="#8b5cf6" stroke-width="1.6" stroke-linecap="round"
+                        stroke-linejoin="round" points="{{ seg }}" />
+                    {% endfor %}
+                    {% for dx, dy in bb_dots %}
+                    <circle cx="{{ dx }}" cy="{{ dy }}" r="2" fill="#8b5cf6" />
+                    {% endfor %}
+                </g>
+
+                <!-- HRV line + right Y-axis -->
+                <g id="rr-hrv-group" class="hidden">
+                    {% for tick in hrv_y_ticks %}
+                    <text x="314" y="{{ tick.y + 3 }}" text-anchor="start" font-size="8" fill="#ec4899">{{ tick.label }}</text>
+                    {% endfor %}
+                    {% for seg in hrv_lines %}
+                    <polyline fill="none" stroke="#ec4899" stroke-width="1.6" stroke-linecap="round"
+                        stroke-linejoin="round" points="{{ seg }}" />
+                    {% endfor %}
+                    {% for dx, dy in hrv_dots %}
+                    <circle cx="{{ dx }}" cy="{{ dy }}" r="2" fill="#ec4899" />
+                    {% endfor %}
+                </g>
+
                 {% for xt in x_ticks %}
                 <text x="{{ xt.x }}" y="114" text-anchor="middle" font-size="8" fill="#64748b">{{ xt.label }}</text>
                 {% endfor %}
             </svg>
             <div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
                 <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-sm bg-sky-500"></i>Running (km)</span>
-                <span class="inline-flex items-center gap-1"><span class="h-0.5 w-3 bg-violet-500"></span>Body Battery</span>
+                <span id="rr-legend-bb" class="inline-flex items-center gap-1"><span class="h-0.5 w-3 bg-violet-500"></span>Body Battery</span>
+                <span id="rr-legend-hrv" class="hidden inline-flex items-center gap-1"><span class="h-0.5 w-3 bg-pink-500"></span>HRV (ms)</span>
             </div>
+            <script>
+                function setRrMode(mode) {
+                    const isBb = mode === 'bb';
+                    document.getElementById('rr-bb-group').classList.toggle('hidden', !isBb);
+                    document.getElementById('rr-hrv-group').classList.toggle('hidden', isBb);
+                    document.getElementById('rr-legend-bb').classList.toggle('hidden', !isBb);
+                    document.getElementById('rr-legend-hrv').classList.toggle('hidden', isBb);
+                    const btnBb = document.getElementById('rr-btn-bb');
+                    const btnHrv = document.getElementById('rr-btn-hrv');
+                    btnBb.className = isBb
+                        ? 'rounded-md bg-white px-2 py-0.5 text-slate-900 shadow-sm transition'
+                        : 'rounded-md px-2 py-0.5 text-slate-500 transition hover:text-slate-900';
+                    btnHrv.className = !isBb
+                        ? 'rounded-md bg-white px-2 py-0.5 text-slate-900 shadow-sm transition'
+                        : 'rounded-md px-2 py-0.5 text-slate-500 transition hover:text-slate-900';
+                }
+            </script>
             {% else %}
             <p class="py-6 text-center text-xs text-slate-400">No running or recovery data in this window.</p>
             {% endif %}

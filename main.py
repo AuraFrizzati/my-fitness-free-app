@@ -390,6 +390,11 @@ def trends_page(request: Request, days: int = 30):
         sleep = float(h["sleep_hours"]) if h.get("sleep_hours") is not None else None
         run_km = float(h["running_distance_km"]) if h.get("running_distance_km") is not None else None
         body_battery = h.get("body_battery")
+        hrv_score = h.get("hrv_score")
+        weight_kg = float(h["weight_kg"]) if h.get("weight_kg") is not None else None
+        bmi = float(h["bmi"]) if h.get("bmi") is not None else None
+        vo2_max = float(h["vo2_max"]) if h.get("vo2_max") is not None else None
+        fitness_age = float(h["fitness_age"]) if h.get("fitness_age") is not None else None
         phase = h.get("cycle_phase")
 
         daily_series.append({
@@ -403,6 +408,11 @@ def trends_page(request: Request, days: int = 30):
             "sleep": sleep,
             "run_km": run_km,
             "body_battery": body_battery,
+            "hrv_score": hrv_score,
+            "weight_kg": weight_kg,
+            "bmi": bmi,
+            "vo2_max": vo2_max,
+            "fitness_age": fitness_age,
             "cycle_phase": phase,
         })
 
@@ -429,6 +439,10 @@ def trends_page(request: Request, days: int = 30):
         "avg_sleep": _avg([d["sleep"] for d in daily_series if d["sleep"] is not None]),
         "avg_rhr": _avg([d["rhr"] for d in daily_series if d["rhr"] is not None]),
         "total_run_km": round(sum(d["run_km"] for d in daily_series if d["run_km"] is not None), 1),
+        "avg_weight": _avg([d["weight_kg"] for d in daily_series if d["weight_kg"] is not None]),
+        "avg_bmi": _avg([d["bmi"] for d in daily_series if d["bmi"] is not None]),
+        "avg_vo2_max": _avg([d["vo2_max"] for d in daily_series if d["vo2_max"] is not None]),
+        "avg_fitness_age": _avg([d["fitness_age"] for d in daily_series if d["fitness_age"] is not None]),
     }
 
     phase_order = ["Menstrual", "Follicular", "Ovulation", "Luteal"]
@@ -607,14 +621,17 @@ def trends_page(request: Request, days: int = 30):
             sleep_pts.append((cx, round(y_bottom - (d["sleep"] / max(s_max, 0.1)) * y_span, 1)) if d["sleep"] is not None else None)
     sleep_lines, sleep_dots = _build_segments(sleep_pts)
 
-    # 4) Running & Recovery (bars for running km, line for Body Battery 0-100 on right axis)
+    # 4) Running & Recovery (bars for running km, line for Body Battery 0-100 OR HRV ms on right axis)
     run_vals = [d["run_km"] for d in daily_series if d["run_km"] is not None]
     bb_vals = [d["body_battery"] for d in daily_series if d["body_battery"] is not None]
+    hrv_vals = [d["hrv_score"] for d in daily_series if d["hrv_score"] is not None]
     run_bars = []
     bb_pts: list[Optional[tuple[float, float]]] = []
+    hrv_pts: list[Optional[tuple[float, float]]] = []
     run_y_ticks: list[dict[str, Any]] = []
     bb_y_ticks: list[dict[str, Any]] = []
-    if run_vals or bb_vals:
+    hrv_y_ticks: list[dict[str, Any]] = []
+    if run_vals or bb_vals or hrv_vals:
         r_max = max(run_vals + [5.0])
         for val in (0, round(r_max / 2, 1), round(r_max, 1)):
             ry = round(y_bottom - (val / max(r_max, 0.1)) * y_span, 1)
@@ -622,6 +639,15 @@ def trends_page(request: Request, days: int = 30):
         for val in (0, 50, 100):
             by = round(y_bottom - (val / 100.0) * y_span, 1)
             bb_y_ticks.append({"y": by, "label": str(val)})
+        if hrv_vals:
+            h_min = max(0, int(min(hrv_vals)) - 5)
+            h_max = int(max(hrv_vals)) + 5
+            h_span = max(h_max - h_min, 1)
+            for val in (h_min, round((h_min + h_max) / 2), h_max):
+                hy = round(y_bottom - ((val - h_min) / h_span) * y_span, 1)
+                hrv_y_ticks.append({"y": hy, "label": f"{val}"})
+        else:
+            h_min, h_span = 0, 1
         for i, d in enumerate(daily_series):
             cx = _day_x(i)
             if d["run_km"] is not None and d["run_km"] > 0:
@@ -635,7 +661,9 @@ def trends_page(request: Request, days: int = 30):
                     "date": d["label"],
                 })
             bb_pts.append((cx, round(y_bottom - (d["body_battery"] / 100.0) * y_span, 1)) if d["body_battery"] is not None else None)
+            hrv_pts.append((cx, round(y_bottom - ((d["hrv_score"] - h_min) / h_span) * y_span, 1)) if d["hrv_score"] is not None else None)
     bb_lines, bb_dots = _build_segments(bb_pts)
+    hrv_lines, hrv_dots = _build_segments(hrv_pts)
 
     return templates.TemplateResponse(
         request=request,
@@ -663,8 +691,11 @@ def trends_page(request: Request, days: int = 30):
             "run_bars": run_bars,
             "bb_lines": bb_lines,
             "bb_dots": bb_dots,
+            "hrv_lines": hrv_lines,
+            "hrv_dots": hrv_dots,
             "run_y_ticks": run_y_ticks,
             "bb_y_ticks": bb_y_ticks,
+            "hrv_y_ticks": hrv_y_ticks,
             "db_error": db_error,
         },
     )
