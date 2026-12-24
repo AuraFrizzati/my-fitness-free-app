@@ -21,3 +21,26 @@ alter table public.meals enable row level security;
 -- Grant full table & identity sequence access to service_role (used by sb_secret_... keys)
 grant all on table public.meals to service_role;
 grant usage, select on all sequences in schema public to service_role;
+
+-- daily health metrics
+create table if not exists public.daily_health_metrics (
+    date date primary key,
+    total_burned integer,
+    active_burned integer,
+    bmr_burned integer,
+    resting_hr integer,
+    sleep_hours numeric(4, 2),
+    sleep_score integer,
+    hrv_status text,
+    body_battery integer,
+    steps integer,
+    running_distance_km numeric(6, 2),
+    cycle_day integer,
+    cycle_phase text,
+    days_until_period integer,
+    updated_at timestamptz not null default now()
+);
+
+-- Index for fast 7d / 30d / monthly queries on /trends
+create index if not exists idx_daily_health_metrics_date
+    on public.daily_health_metrics (date desc);
