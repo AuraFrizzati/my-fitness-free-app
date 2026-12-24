@@ -164,6 +164,13 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
 
     # Fetch optional Garmin burned calories
     garmin = get_today_garmin_stats(force_refresh=bool(refresh_garmin))
+    if supabase and garmin.get("total_burned") is not None:
+        try:
+            supabase.table("daily_health_metrics").upsert(
+                garmin, on_conflict="date"
+            ).execute()
+        except Exception:
+            pass  # Keep / fast even if the table isn't created yet
     garmin_burned = garmin.get("total_burned")
     net_calories = total_calories - garmin_burned if garmin_burned is not None else None
     if garmin_burned and garmin_burned > 0:
@@ -246,6 +253,145 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
         },
     )
 
+@app.get("/trends", response_class=HTMLResponse)
+def trends_page(request: Request, days: int = 30):
+    if not request.session.get("authenticated"):
+        return RedirectResponse(url="/", status_code=303)
+
+    window = 7 if days == 7 else 30
+    today = date.today()
+    start_date = today - timedelta(days=window - 1)
+    start_iso = start_date.isoformat()
+
+    supabase = get_supabase_client()
+    meals_rows = []
+    health_rows = []
+    db_error = None
+
+    if supabase:
+        try:
+            meals_res = (
+                supabase.table("meals")
+                .select("meal_date, calories, protein_g")
+                .gte("meal_date", start_iso)
+                .execute()
+            )
+            meals_rows = meals_res.data or []
+
+            health_res = (
+                supabase.table("daily_health_metrics")
+                .select("*")
+                .gte("date", start_iso)
+                .order("date", desc=False)
+                .execute()
+            )
+            health_rows = health_res.data or []
+        except Exception as exc:
+            db_error = f"Could not load trends: {exc}"
+
+    # Group meal totals by date
+    meals_by_day: dict[str, dict[str, float]] = {}
+    for row in meals_rows:
+        d = str(row.get("meal_date"))
+        entry = meals_by_day.setdefault(d, {"calories": 0.0, "protein": 0.0})
+        entry["calories"] += float(row.get("calories") or 0)
+        entry["protein"] += float(row.get("protein_g") or 0)
+
+    health_by_day = {str(r["date"]): r for r in health_rows}
+
+    daily_series = []
+    phase_buckets: dict[str, dict[str, list[float]]] = {}
+
+    for offset in range(window):
+        d_iso = (start_date + timedelta(days=offset)).isoformat()
+        m = meals_by_day.get(d_iso, {"calories": 0.0, "protein": 0.0})
+        h = health_by_day.get(d_iso, {})
+
+        eaten = round(m["calories"]) if m["calories"] > 0 else None
+        protein = round(m["protein"]) if m["protein"] > 0 else None
+        burned = h.get("total_burned")
+        net = (eaten - burned) if (eaten is not None and burned is not None) else None
+        rhr = h.get("resting_hr")
+        sleep = float(h["sleep_hours"]) if h.get("sleep_hours") is not None else None
+        run_km = float(h["running_distance_km"]) if h.get("running_distance_km") is not None else 0.0
+        phase = h.get("cycle_phase")
+
+        daily_series.append({
+            "date": d_iso,
+            "label": d_iso[5:],  # MM-DD
+            "eaten": eaten,
+            "protein": protein,
+            "burned": burned,
+            "net": net,
+            "rhr": rhr,
+            "sleep": sleep,
+            "run_km": run_km,
+            "cycle_phase": phase,
+        })
+
+        if phase:
+            b = phase_buckets.setdefault(
+                phase, {"rhr": [], "sleep": [], "eaten": [], "net": []}
+            )
+            if rhr is not None:
+                b["rhr"].append(rhr)
+            if sleep is not None:
+                b["sleep"].append(sleep)
+            if eaten is not None:
+                b["eaten"].append(eaten)
+            if net is not None:
+                b["net"].append(net)
+
+    def _avg(vals: list[float]) -> Optional[float]:
+        return round(sum(vals) / len(vals), 1) if vals else None
+
+    summary = {
+        "avg_eaten": _avg([d["eaten"] for d in daily_series if d["eaten"] is not None]),
+        "avg_burned": _avg([d["burned"] for d in daily_series if d["burned"] is not None]),
+        "avg_protein": _avg([d["protein"] for d in daily_series if d["protein"] is not None]),
+        "avg_sleep": _avg([d["sleep"] for d in daily_series if d["sleep"] is not None]),
+        "avg_rhr": _avg([d["rhr"] for d in daily_series if d["rhr"] is not None]),
+        "total_run_km": round(sum(d["run_km"] for d in daily_series), 1),
+    }
+
+    phase_order = ["Menstrual", "Follicular", "Ovulation", "Luteal"]
+    phase_summary = []
+    for p in phase_order:
+        if p in phase_buckets:
+            b = phase_buckets[p]
+            phase_summary.append({
+                "phase": p,
+                "days": max(len(b["rhr"]), len(b["sleep"]), len(b["eaten"]), 1),
+                "avg_rhr": _avg(b["rhr"]),
+                "avg_sleep": _avg(b["sleep"]),
+                "avg_eaten": _avg(b["eaten"]),
+                "avg_net": _avg(b["net"]),
+            })
+
+    # Pre-compute SVG polyline points for Resting HR (color-blind-safe Paul Tol blue)
+    rhr_vals = [(i, d["rhr"]) for i, d in enumerate(daily_series) if d["rhr"] is not None]
+    svg_rhr_points = []
+    if len(rhr_vals) >= 2:
+        min_r = min(v for _, v in rhr_vals) - 1
+        max_r = max(v for _, v in rhr_vals) + 1
+        span = max(max_r - min_r, 1)
+        for i, v in rhr_vals:
+            x = round((i / max(window - 1, 1)) * 320, 1)
+            y = round(90 - ((v - min_r) / span) * 76, 1)
+            svg_rhr_points.append((x, y, daily_series[i]["cycle_phase"], v))
+
+    return templates.TemplateResponse(
+        "trends.html",
+        {
+            "request": request,
+            "window": window,
+            "summary": summary,
+            "phase_summary": phase_summary,
+            "svg_rhr_points": svg_rhr_points,
+            "svg_rhr_polyline": " ".join(f"{x},{y}" for x, y, _, _ in svg_rhr_points),
+            "db_error": db_error,
+        },
+    )
 
 @app.post("/login")
 def login(request: Request, pin: str = Form(...)):
