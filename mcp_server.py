@@ -384,6 +384,28 @@ MCP_TOOLS = [
             "required": ["meal_id"],
         },
     },
+    {
+    "name": "get_health_and_nutrition_history",
+    "description": (
+        "Return daily nutrition totals alongside Garmin recovery, activity, "
+        "and menstrual cycle metrics for the last N days (default: 14, max: 90). "
+        "Use this to analyze patterns between calorie intake, macros, running "
+        "distance, sleep, resting heart rate, HRV, body battery, and cycle phase."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "days": {
+                "type": "integer",
+                "description": "Number of past days to retrieve (1-90, default 14).",
+                "minimum": 1,
+                "maximum": 90,
+                "default": 14,
+            }
+        },
+        "additionalProperties": False,
+    },
+    },
 ]
 
 
@@ -627,3 +649,131 @@ async def mcp_post(request: Request):
             "error": {"code": -32601, "message": f"Method not found: {method}"},
         },
     )
+
+
+def get_health_and_nutrition_history(days: int = 14) -> dict[str, Any]:
+    """
+    Return daily nutrition totals alongside Garmin recovery, activity,
+    and menstrual cycle metrics for the last `days` days (default: 14, max: 90).
+
+    Use this to analyze patterns between calorie intake, macros, running
+    distance, sleep, resting heart rate, HRV, body battery, and cycle phase.
+    """
+    window = max(1, min(int(days), 90))
+    today = date.today()
+    start_date = today - timedelta(days=window - 1)
+    start_iso = start_date.isoformat()
+
+    supabase = _get_supabase()
+    if not supabase:
+        return {"error": "Supabase client is not configured."}
+
+    try:
+        meals_res = (
+            supabase.table("meals")
+            .select("meal_date, calories, protein_g, carbs_g, fat_g")
+            .gte("meal_date", start_iso)
+            .execute()
+        )
+        meals_rows = meals_res.data or []
+    except Exception as exc:
+        return {"error": f"Failed to fetch meals: {exc}"}
+
+    try:
+        health_res = (
+            supabase.table("daily_health_metrics")
+            .select(
+                "date, total_burned, active_burned, bmr_burned, "
+                "resting_hr, sleep_hours, sleep_score, hrv_status, "
+                "body_battery, steps, running_distance_km, "
+                "cycle_day, cycle_phase, days_until_period"
+            )
+            .gte("date", start_iso)
+            .order("date", desc=False)
+            .execute()
+        )
+        health_rows = health_res.data or []
+    except Exception as exc:
+        # Gracefully fall back to meals only if the table isn't populated yet
+        health_rows = []
+
+    # Aggregate meals by date
+    meals_by_day: dict[str, dict[str, float]] = {}
+    for row in meals_rows:
+        d = str(row.get("meal_date"))
+        bucket = meals_by_day.setdefault(
+            d,
+            {"calories": 0.0, "protein_g": 0.0, "carbs_g": 0.0, "fat_g": 0.0},
+        )
+        bucket["calories"] += float(row.get("calories") or 0)
+        bucket["protein_g"] += float(row.get("protein_g") or 0)
+        bucket["carbs_g"] += float(row.get("carbs_g") or 0)
+        bucket["fat_g"] += float(row.get("fat_g") or 0)
+
+    health_by_day = {str(r["date"]): r for r in health_rows}
+
+    daily_records: list[dict[str, Any]] = []
+    phase_buckets: dict[str, dict[str, list[float]]] = {}
+
+    for offset in range(window):
+        d_iso = (start_date + timedelta(days=offset)).isoformat()
+        m = meals_by_day.get(d_iso)
+        h = health_by_day.get(d_iso, {})
+
+        eaten = round(m["calories"]) if m else None
+        burned = h.get("total_burned")
+        net = (eaten - burned) if (eaten is not None and burned is not None) else None
+
+        record: dict[str, Any] = {
+            "date": d_iso,
+            "calories_eaten": eaten,
+            "protein_g": round(m["protein_g"], 1) if m else None,
+            "carbs_g": round(m["carbs_g"], 1) if m else None,
+            "fat_g": round(m["fat_g"], 1) if m else None,
+            "total_burned": burned,
+            "active_burned": h.get("active_burned"),
+            "bmr_burned": h.get("bmr_burned"),
+            "net_balance": net,
+            "resting_hr": h.get("resting_hr"),
+            "sleep_hours": float(h["sleep_hours"]) if h.get("sleep_hours") is not None else None,
+            "sleep_score": h.get("sleep_score"),
+            "hrv_status": h.get("hrv_status"),
+            "body_battery": h.get("body_battery"),
+            "steps": h.get("steps"),
+            "running_distance_km": float(h["running_distance_km"]) if h.get("running_distance_km") is not None else None,
+            "cycle_day": h.get("cycle_day"),
+            "cycle_phase": h.get("cycle_phase"),
+            "days_until_period": h.get("days_until_period"),
+        }
+        daily_records.append(record)
+
+        phase = record["cycle_phase"]
+        if phase:
+            b = phase_buckets.setdefault(
+                phase, {"resting_hr": [], "sleep_hours": [], "calories_eaten": [], "net_balance": []}
+            )
+            for key in b:
+                if record[key] is not None:
+                    b[key].append(record[key])
+
+    def _avg(vals: list[float]) -> Optional[float]:
+        return round(sum(vals) / len(vals), 1) if vals else None
+
+    cycle_phase_summary = {
+        phase: {
+            "days": max(len(vals["resting_hr"]), len(vals["sleep_hours"]), len(vals["calories_eaten"]), 1),
+            "avg_resting_hr": _avg(vals["resting_hr"]),
+            "avg_sleep_hours": _avg(vals["sleep_hours"]),
+            "avg_calories_eaten": _avg(vals["calories_eaten"]),
+            "avg_net_balance": _avg(vals["net_balance"]),
+        }
+        for phase, vals in phase_buckets.items()
+    }
+
+    return {
+        "window_days": window,
+        "start_date": start_iso,
+        "end_date": today.isoformat(),
+        "cycle_phase_summary": cycle_phase_summary,
+        "daily": daily_records,
+    }
