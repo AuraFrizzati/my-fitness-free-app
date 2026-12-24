@@ -695,9 +695,11 @@ def get_health_and_nutrition_history(days: int = 14) -> dict[str, Any]:
             supabase.table("daily_health_metrics")
             .select(
                 "date, total_burned, active_burned, bmr_burned, "
-                "resting_hr, sleep_hours, sleep_score, hrv_status, "
+                "resting_hr, sleep_hours, sleep_score, hrv_status, hrv_score, "
                 "body_battery, steps, running_distance_km, "
-                "cycle_day, cycle_phase, days_until_period"
+                "cycle_day, cycle_phase, days_until_period, "
+                "vo2_max, fitness_age, weight_kg, bmi, body_fat_pct, "
+                "muscle_mass_kg, bone_mass_kg"
             )
             .gte("date", start_iso)
             .order("date", desc=False)
@@ -749,12 +751,20 @@ def get_health_and_nutrition_history(days: int = 14) -> dict[str, Any]:
             "sleep_hours": float(h["sleep_hours"]) if h.get("sleep_hours") is not None else None,
             "sleep_score": h.get("sleep_score"),
             "hrv_status": h.get("hrv_status"),
+            "hrv_score": h.get("hrv_score"),
             "body_battery": h.get("body_battery"),
             "steps": h.get("steps"),
             "running_distance_km": float(h["running_distance_km"]) if h.get("running_distance_km") is not None else None,
             "cycle_day": h.get("cycle_day"),
             "cycle_phase": h.get("cycle_phase"),
             "days_until_period": h.get("days_until_period"),
+            "vo2_max": float(h["vo2_max"]) if h.get("vo2_max") is not None else None,
+            "fitness_age": float(h["fitness_age"]) if h.get("fitness_age") is not None else None,
+            "weight_kg": float(h["weight_kg"]) if h.get("weight_kg") is not None else None,
+            "bmi": float(h["bmi"]) if h.get("bmi") is not None else None,
+            "body_fat_pct": float(h["body_fat_pct"]) if h.get("body_fat_pct") is not None else None,
+            "muscle_mass_kg": float(h["muscle_mass_kg"]) if h.get("muscle_mass_kg") is not None else None,
+            "bone_mass_kg": float(h["bone_mass_kg"]) if h.get("bone_mass_kg") is not None else None,
         }
         daily_records.append(record)
 

@@ -108,6 +108,14 @@ def get_garmin_stats_for_date(
         "cycle_day": None,
         "cycle_phase": None,
         "days_until_period": None,
+        "vo2_max": None,
+        "fitness_age": None,
+        "hrv_score": None,
+        "weight_kg": None,
+        "bmi": None,
+        "body_fat_pct": None,
+        "muscle_mass_kg": None,
+        "bone_mass_kg": None,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -147,13 +155,14 @@ def get_garmin_stats_for_date(
     except Exception:
         pass
 
-    # 3. HRV status
+    # 3. HRV status & score
     try:
         hrv = client.get_hrv_data(iso) or {}
         hrv_summary = hrv.get("hrvSummary") or {}
         status = hrv_summary.get("status")
         if status:
             result["hrv_status"] = str(status).strip().title()
+        result["hrv_score"] = _safe_int(hrv_summary.get("lastNightAvg"))
     except Exception:
         pass
 
@@ -176,6 +185,54 @@ def get_garmin_stats_for_date(
         result["cycle_day"] = _safe_int(day_summary.get("currentPhaseDay") or day_summary.get("dayInCycle"))
         result["cycle_phase"] = _extract_cycle_phase(day_summary)
         result["days_until_period"] = _safe_int(day_summary.get("daysUntilNextPeriod"))
+    except Exception:
+        pass
+
+    # 6. VO2 Max
+    try:
+        max_metrics = client.get_max_metrics(iso)
+        if isinstance(max_metrics, list):
+            max_metrics = max_metrics[0] if max_metrics else {}
+        if isinstance(max_metrics, dict):
+            generic = max_metrics.get("generic") or max_metrics
+            vo2 = generic.get("vo2MaxPreciseValue")
+            if vo2 is None:
+                vo2 = generic.get("vo2MaxValue")
+            result["vo2_max"] = _safe_float(vo2, 1)
+    except Exception:
+        pass
+
+    # 7. Fitness Age
+    try:
+        fa = client.get_fitnessage_data(iso) or {}
+        if isinstance(fa, dict):
+            result["fitness_age"] = _safe_float(fa.get("fitnessAge"), 1)
+    except Exception:
+        pass
+
+    # 8. Body composition (weight, BMI, body fat %, skeletal muscle mass, bone mass)
+    try:
+        body = client.get_body_composition(iso, iso) or {}
+        body_entry = body.get("totalAverage") or {}
+        if not body_entry:
+            weight_list = body.get("dateWeightList") or []
+            if weight_list and isinstance(weight_list[0], dict):
+                body_entry = weight_list[0]
+        if isinstance(body_entry, dict) and body_entry:
+            raw_weight = body_entry.get("weight")
+            if raw_weight is not None:
+                w = float(raw_weight)
+                result["weight_kg"] = _safe_float(w / 1000.0 if w > 500 else w, 2)
+            result["bmi"] = _safe_float(body_entry.get("bmi"), 2)
+            result["body_fat_pct"] = _safe_float(body_entry.get("bodyFat"), 2)
+            raw_muscle = body_entry.get("muscleMass")
+            if raw_muscle is not None:
+                m = float(raw_muscle)
+                result["muscle_mass_kg"] = _safe_float(m / 1000.0 if m > 500 else m, 2)
+            raw_bone = body_entry.get("boneMass")
+            if raw_bone is not None:
+                b = float(raw_bone)
+                result["bone_mass_kg"] = _safe_float(b / 1000.0 if b > 100 else b, 2)
     except Exception:
         pass
 

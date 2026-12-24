@@ -38,6 +38,14 @@ create table if not exists public.daily_health_metrics (
     cycle_day integer,
     cycle_phase text,
     days_until_period integer,
+    vo2_max numeric(4, 1),
+    fitness_age numeric(4, 1),
+    hrv_score integer,
+    weight_kg numeric(5, 2),
+    bmi numeric(4, 2),
+    body_fat_pct numeric(4, 2),
+    muscle_mass_kg numeric(5, 2),
+    bone_mass_kg numeric(4, 2),
     updated_at timestamptz not null default now()
 );
 
@@ -46,3 +54,14 @@ create index if not exists idx_daily_health_metrics_date
     on public.daily_health_metrics (date desc);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.daily_health_metrics TO service_role;
+
+-- Run these if daily_health_metrics already exists to add the new Garmin columns:
+alter table public.daily_health_metrics
+    add column if not exists vo2_max numeric(4, 1),
+    add column if not exists fitness_age numeric(4, 1),
+    add column if not exists hrv_score integer,
+    add column if not exists weight_kg numeric(5, 2),
+    add column if not exists bmi numeric(4, 2),
+    add column if not exists body_fat_pct numeric(4, 2),
+    add column if not exists muscle_mass_kg numeric(5, 2),
+    add column if not exists bone_mass_kg numeric(4, 2);

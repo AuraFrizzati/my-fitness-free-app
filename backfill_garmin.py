@@ -2,7 +2,7 @@
 Backfill historical Garmin health & menstrual cycle metrics into Supabase.
 
 Usage:
-    python backfill_garmin.py --days 30
+    python backfill_garmin.py --days 365
     python backfill_garmin.py --days 60 --delay 1.5
 """
 
@@ -39,8 +39,8 @@ def main() -> None:
     parser.add_argument(
         "--days",
         type=int,
-        default=30,
-        help="Number of past days to backfill including today (default: 30)",
+        default=365,
+        help="Number of past days to backfill including today (default: 365)",
     )
     parser.add_argument(
         "--delay",
@@ -68,7 +68,9 @@ def main() -> None:
             success_count += 1
             print(
                 f"  [OK] {iso} | kcal={payload['total_burned']} | "
-                f"RHR={payload['resting_hr']} | sleep={payload['sleep_hours']}h | "
+                f"RHR={payload['resting_hr']} | HRV={payload['hrv_score']} | "
+                f"VO2={payload['vo2_max']} | FA={payload['fitness_age']} | "
+                f"wt={payload['weight_kg']}kg | sleep={payload['sleep_hours']}h | "
                 f"run={payload['running_distance_km']}km | "
                 f"cycle={payload['cycle_phase']} (d{payload['cycle_day']})"
             )
