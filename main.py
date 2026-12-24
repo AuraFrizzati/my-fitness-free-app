@@ -179,7 +179,30 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
         garmin_raw_percent = 0
     garmin_progress_percent = max(0, min(100, garmin_raw_percent))
 
-    # Build 7-day calorie line chart data (SVG viewBox: 320 x 120)
+    # Fetch 7-day Garmin health metrics (burned calories + weight) from Supabase
+    week_health_map: dict[str, dict[str, Any]] = {}
+    if supabase:
+        try:
+            health_res = (
+                supabase.table("daily_health_metrics")
+                .select("date, total_burned, weight_kg")
+                .gte("date", week_start_iso)
+                .lte("date", today_iso)
+                .execute()
+            )
+            for row in health_res.data or []:
+                week_health_map[str(row.get("date") or "")] = row
+        except Exception:
+            pass
+    # Prefer live Garmin data for today
+    if garmin.get("total_burned") is not None or garmin.get("weight_kg") is not None:
+        today_h = week_health_map.setdefault(today_iso, {"date": today_iso})
+        if garmin.get("total_burned") is not None:
+            today_h["total_burned"] = garmin["total_burned"]
+        if garmin.get("weight_kg") is not None:
+            today_h["weight_kg"] = garmin["weight_kg"]
+
+    # Build 7-day calorie & weight bar chart data (SVG viewBox: 320 x 130 / 120)
     daily_totals_map: dict[str, int] = {}
     for m in week_meals:
         d = str(m.get("date") or "")
@@ -189,32 +212,78 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
     for offset in range(7):
         day_obj = week_start + timedelta(days=offset)
         day_iso = day_obj.isoformat()
+        h_row = week_health_map.get(day_iso, {})
+        burned_val = int(h_row["total_burned"]) if h_row.get("total_burned") is not None else None
+        weight_val = round(float(h_row["weight_kg"]), 1) if h_row.get("weight_kg") is not None else None
         weekly_days.append(
             {
                 "label": day_obj.strftime("%a"),
                 "calories": daily_totals_map.get(day_iso, 0),
+                "burned": burned_val,
+                "weight_kg": weight_val,
                 "is_today": offset == 6,
             }
         )
 
     max_chart_cal = max(
-        [DAILY_CALORIE_TARGET] + [d["calories"] for d in weekly_days] + [100]
+        [DAILY_CALORIE_TARGET]
+        + [d["calories"] for d in weekly_days]
+        + [d["burned"] or 0 for d in weekly_days]
+        + [100]
     )
-    # Plot area: x from 22 to 298, y from 18 (top) to 92 (bottom)
-    x_start, x_end = 22.0, 298.0
-    y_top, y_bottom = 18.0, 92.0
+    # Plot area for calorie bars: x from 26 to 290, y from 20 (top) to 104 (bottom)
+    x_start, x_end = 26.0, 290.0
+    cal_top, cal_bottom = 20.0, 104.0
+    cal_span = cal_bottom - cal_top
     chart_points = []
     for idx, d in enumerate(weekly_days):
         x = round(x_start + (idx / 6) * (x_end - x_start), 1)
-        y = round(y_bottom - (d["calories"] / max_chart_cal) * (y_bottom - y_top), 1)
-        chart_points.append({**d, "x": x, "y": y})
+        eaten_h = round((d["calories"] / max_chart_cal) * cal_span, 1) if d["calories"] > 0 else 0.0
+        eaten_y = round(cal_bottom - eaten_h, 1)
+        burned_h = round(((d["burned"] or 0) / max_chart_cal) * cal_span, 1) if (d["burned"] or 0) > 0 else 0.0
+        burned_y = round(cal_bottom - burned_h, 1)
+        chart_points.append(
+            {
+                **d,
+                "x": x,
+                "eaten_y": eaten_y,
+                "eaten_h": eaten_h,
+                "burned_y": burned_y,
+                "burned_h": burned_h,
+                "top_y": min(eaten_y if eaten_h > 0 else cal_bottom, burned_y if burned_h > 0 else cal_bottom),
+            }
+        )
 
     target_y = round(
-        y_bottom - (DAILY_CALORIE_TARGET / max_chart_cal) * (y_bottom - y_top), 1
+        cal_bottom - (DAILY_CALORIE_TARGET / max_chart_cal) * cal_span, 1
     )
-    chart_polyline = " ".join(f"{p['x']},{p['y']}" for p in chart_points)
     logged_days = [d["calories"] for d in weekly_days if d["calories"] > 0]
     weekly_avg_calories = round(sum(logged_days) / len(logged_days)) if logged_days else 0
+    burned_days = [d["burned"] for d in weekly_days if d["burned"] is not None and d["burned"] > 0]
+    weekly_avg_burned = round(sum(burned_days) / len(burned_days)) if burned_days else None
+
+    # Build 7-day weight bar chart data (SVG viewBox: 320 x 120)
+    weight_vals = [d["weight_kg"] for d in weekly_days if d["weight_kg"] is not None]
+    latest_weight = weight_vals[-1] if weight_vals else None
+    w_top, w_bottom = 22.0, 96.0
+    w_span = w_bottom - w_top
+    if weight_vals:
+        w_min = max(0.0, min(weight_vals) - 2.0)
+        w_max = max(weight_vals) + 1.0
+        w_range = max(w_max - w_min, 1.0)
+    else:
+        w_min, w_range = 0.0, 1.0
+
+    weight_bars = []
+    for idx, d in enumerate(weekly_days):
+        x = round(x_start + (idx / 6) * (x_end - x_start), 1)
+        w_val = d["weight_kg"]
+        if w_val is not None:
+            w_h = max(6.0, round(((w_val - w_min) / w_range) * w_span, 1))
+            w_y = round(w_bottom - w_h, 1)
+        else:
+            w_h, w_y = 0.0, w_bottom
+        weight_bars.append({**d, "x": x, "w_y": w_y, "w_h": w_h})
 
     return templates.TemplateResponse(
         request=request,
@@ -245,9 +314,12 @@ def home(request: Request, error: Optional[str] = None, refresh_garmin: int = 0)
             "garmin_raw_percent": garmin_raw_percent,
             "garmin_progress_percent": garmin_progress_percent,
             "chart_points": chart_points,
-            "chart_polyline": chart_polyline,
             "target_y": target_y,
             "weekly_avg_calories": weekly_avg_calories,
+            "weekly_avg_burned": weekly_avg_burned,
+            "weight_bars": weight_bars,
+            "latest_weight": latest_weight,
+            "has_weight_data": bool(weight_vals),
             "db_error": db_error,
             "error": error,
         },
