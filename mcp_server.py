@@ -671,8 +671,8 @@ def get_health_and_nutrition_history(days: int = 14) -> dict[str, Any]:
     try:
         meals_res = (
             supabase.table("meals")
-            .select("meal_date, calories, protein_g, carbs_g, fat_g")
-            .gte("meal_date", start_iso)
+            .select("date, calories, protein_g, carbs_g, fat_g")
+            .gte("date", start_iso)
             .execute()
         )
         meals_rows = meals_res.data or []
@@ -700,7 +700,7 @@ def get_health_and_nutrition_history(days: int = 14) -> dict[str, Any]:
     # Aggregate meals by date
     meals_by_day: dict[str, dict[str, float]] = {}
     for row in meals_rows:
-        d = str(row.get("meal_date"))
+        d = str(row.get("date"))
         bucket = meals_by_day.setdefault(
             d,
             {"calories": 0.0, "protein_g": 0.0, "carbs_g": 0.0, "fat_g": 0.0},
