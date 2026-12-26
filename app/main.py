@@ -797,7 +797,7 @@ def labs_page(
     q: str = "",
     error: Optional[str] = None,
 ):
-    """Read-only view of blood and urine lab test results grouped by date and sample type."""
+    """Read-only view of blood and urine lab test results pivoted by marker across dates."""
     if not is_authenticated(request):
         return RedirectResponse(url="/", status_code=303)
 
@@ -820,8 +820,6 @@ def labs_page(
             query = supabase.table("lab_results").select("*")
             if sample_filter:
                 query = query.eq("sample_type", sample_filter)
-            if flagged_only:
-                query = query.in_("flag", ["low", "high", "abnormal"])
             if search_q:
                 query = query.ilike("marker_name", f"%{search_q}%")
             res = (
@@ -829,50 +827,94 @@ def labs_page(
                 .order("sample_type", desc=False)
                 .order("panel", desc=False)
                 .order("marker_name", desc=False)
-                .limit(500)
+                .limit(1000)
                 .execute()
             )
             rows = res.data or []
         except Exception as exc:
             db_error = f"Could not load lab results: {exc}"
 
-    # Group rows by (test_date, sample_type, source_file)
-    groups_map: dict[tuple[str, str, str], dict] = {}
+    # Group by sample_type, then pivot each marker across test_date columns (latest -> earliest).
+    sample_order = ["Blood", "Urine", "Other"]
+    by_sample: dict[str, dict[str, dict]] = {}
+    all_dates: set[str] = set()
     flagged_total = 0
-    for r in rows:
-        flag_val = r.get("flag")
-        if flag_val in ("low", "high", "abnormal"):
-            flagged_total += 1
-        key = (
-            str(r.get("test_date") or ""),
-            str(r.get("sample_type") or "Other"),
-            str(r.get("source_file") or ""),
-        )
-        grp = groups_map.setdefault(
-            key,
-            {
-                "test_date": key[0],
-                "sample_type": key[1],
-                "source_file": key[2],
-                "source_drive_id": r.get("source_drive_id"),
-                "source_language": r.get("source_language"),
-                "items": [],
-            },
-        )
-        if not grp["source_drive_id"] and r.get("source_drive_id"):
-            grp["source_drive_id"] = r.get("source_drive_id")
-        if not grp["source_language"] and r.get("source_language"):
-            grp["source_language"] = r.get("source_language")
-        grp["items"].append(r)
 
-    groups = list(groups_map.values())
+    for r in rows:
+        s_type = str(r.get("sample_type") or "Other")
+        t_date = str(r.get("test_date") or "")
+        m_name = str(r.get("marker_name") or "").strip()
+        if not m_name:
+            continue
+        m_key = m_name.lower()
+        if t_date:
+            all_dates.add(t_date)
+
+        markers = by_sample.setdefault(s_type, {})
+        # Rows arrive ordered by test_date DESC, so the first time we see a marker is its latest result.
+        marker_entry = markers.get(m_key)
+        if marker_entry is None:
+            marker_entry = {
+                "marker_name": m_name,
+                "original_name": r.get("original_name"),
+                "panel": r.get("panel") or "",
+                "unit": r.get("unit") or "",
+                "ref_text": r.get("ref_text"),
+                "ref_low": r.get("ref_low"),
+                "ref_high": r.get("ref_high"),
+                "latest_flag": r.get("flag"),
+                "latest_date": t_date,
+                "by_date": {},
+            }
+            markers[m_key] = marker_entry
+
+        # Keep the first (most recent) entry if a marker appears twice on the same date.
+        if t_date and t_date not in marker_entry["by_date"]:
+            marker_entry["by_date"][t_date] = r
+
+    groups = []
+    total_markers = 0
+    ordered_samples = [s for s in sample_order if s in by_sample] + [
+        s for s in sorted(by_sample.keys()) if s not in sample_order
+    ]
+
+    for s_type in ordered_samples:
+        markers_dict = by_sample[s_type]
+        kept_markers = []
+        for entry in markers_dict.values():
+            is_latest_flagged = entry["latest_flag"] in ("low", "high", "abnormal")
+            if is_latest_flagged:
+                flagged_total += 1
+            if flagged_only and not is_latest_flagged:
+                continue
+            kept_markers.append(entry)
+
+        if not kept_markers:
+            continue
+
+        # Collect distinct dates for this sample type, sorted latest -> earliest.
+        dates = sorted(
+            {d for m in kept_markers for d in m["by_date"].keys()},
+            reverse=True,
+        )
+        kept_markers.sort(key=lambda m: (m["panel"].lower(), m["marker_name"].lower()))
+        total_markers += len(kept_markers)
+
+        groups.append(
+            {
+                "sample_type": s_type,
+                "dates": dates,
+                "markers": kept_markers,
+            }
+        )
 
     return templates.TemplateResponse(
         request=request,
         name="labs.html",
         context={
             "groups": groups,
-            "total_results": len(rows),
+            "total_markers": total_markers,
+            "total_dates": len(all_dates),
             "flagged_total": flagged_total,
             "sample_filter": sample_filter,
             "flagged_only": flagged_only,
