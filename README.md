@@ -157,7 +157,8 @@ Render is the easiest zero-cost option because it **does not ask for a credit ca
 - Form submissions (`POST /add`, `POST /delete/{meal_id}`, `POST /login`) return a `303 See Other` redirect back to `/` (the **Post/Redirect/Get** pattern) so refreshing the page in your browser never accidentally resubmits a meal.
 
 ### Gemini MCP Server & OAuth 2.0 (PKCE)
-- [`app/mcp/server.py`](app/mcp/server.py) exposes a stateless **Streamable HTTP** MCP endpoint at `POST /mcp` with three tools: `log_meal`, `get_today_meals` (including Garmin burned/net stats), and `delete_meal`.
+- [`app/mcp/server.py`](app/mcp/server.py) exposes a stateless **Streamable HTTP** MCP endpoint at `POST /mcp` with tools: `lookup_food`, `save_food_reference`, `log_meal`, `get_today_meals` (including Garmin burned/net stats), `delete_meal`, and `get_health_and_nutrition_history`.
+- `lookup_food` and `save_food_reference` use the `food_reference` Supabase table (see [`schema.sql`](schema.sql)) with a source trust hierarchy (`label` > `usda` > `user` > `estimated`) so repeated foods stay consistent. `log_meal` appends a warning note (without blocking the log) if macro calories (`4×P + 4×C + 9×F`) or logged calories diverge from an exact reference entry.
 - When Gemini connects without a token, `/mcp` returns `401 Unauthorized` with a `WWW-Authenticate` header pointing to `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`.
 - Gemini automatically registers via `POST /oauth/register`, opens `/oauth/authorize` (which asks for your `APP_PIN`), and exchanges the authorization code + PKCE `S256` verifier at `POST /oauth/token`.
 - All OAuth codes, access tokens, and refresh tokens are signed with `SECRET_KEY` via `itsdangerous`—requiring no extra database tables and surviving Render restarts.
