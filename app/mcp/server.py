@@ -12,8 +12,9 @@ import hmac
 import html
 import json
 import os
+import re
 import secrets
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Form, Request
@@ -26,6 +27,11 @@ from app.integrations.garmin import get_today_garmin_stats
 router = APIRouter()
 
 ALLOWED_MEAL_TYPES = ("Breakfast", "Lunch", "Dinner", "Snack")
+ALLOWED_FOOD_SOURCES = ("label", "usda", "user", "estimated")
+# Trust order from lowest to highest for overwrite protection and ranking
+SOURCE_TRUST_RANK = {"estimated": 0, "user": 1, "usda": 2, "label": 3}
+ATWATER_ABS_TOLERANCE = 25  # kcal tolerance for rounding / small servings
+ATWATER_REL_TOLERANCE = 0.20  # 20% tolerance for fiber, sugar alcohols, rounding
 ACCESS_TOKEN_MAX_AGE = 60 * 60 * 24 * 30  # 30 days
 REFRESH_TOKEN_MAX_AGE = 60 * 60 * 24 * 90  # 90 days
 AUTH_CODE_MAX_AGE = 60 * 10  # 10 minutes
@@ -296,10 +302,242 @@ async def oauth_token(request: Request):
 # MCP Streamable HTTP Endpoint (/mcp)
 # ---------------------------------------------------------------------------
 
+def _normalize_food_name(name: str) -> str:
+    """Normalize a food name or alias for consistent matching."""
+    return re.sub(r"\s+", " ", str(name or "").strip().lower())
+
+
+def _check_atwater_consistency(
+    calories: int, protein: float, carbs: float, fat: float
+) -> Optional[str]:
+    """Return a warning note if macros (4/4/9 kcal/g) diverge significantly from calories."""
+    if protein == 0 and carbs == 0 and fat == 0:
+        return None
+    expected = round(protein * 4 + carbs * 4 + fat * 9)
+    diff = abs(calories - expected)
+    threshold = max(
+        ATWATER_ABS_TOLERANCE,
+        round(max(calories, expected, 1) * ATWATER_REL_TOLERANCE),
+    )
+    if diff > threshold:
+        return (
+            f"Note: macro calories ({protein}g P×4 + {carbs}g C×4 + {fat}g F×9 "
+            f"≈ {expected} kcal) differ from {calories} kcal by {diff} kcal."
+        )
+    return None
+
+
+def _match_food_score(row: dict[str, Any], norm_query: str) -> Optional[tuple[int, int, int, str]]:
+    """Score a food_reference row against a normalized query (lower rank tuple is better)."""
+    norm_name = _normalize_food_name(row.get("normalized_name") or row.get("name") or "")
+    raw_aliases = row.get("aliases") or []
+    aliases = [_normalize_food_name(a) for a in raw_aliases if _normalize_food_name(a)]
+
+    if norm_query == norm_name or norm_query in aliases:
+        match_tier = 0
+    elif (
+        (norm_query and norm_query in norm_name)
+        or (norm_name and norm_name in norm_query)
+        or any(norm_query in a or a in norm_query for a in aliases)
+    ):
+        match_tier = 1
+    else:
+        q_tokens = set(re.findall(r"[a-z0-9]+", norm_query))
+        candidate_text = " ".join([norm_name, *aliases])
+        c_tokens = set(re.findall(r"[a-z0-9]+", candidate_text))
+        if not q_tokens or not (q_tokens & c_tokens):
+            return None
+        match_tier = 2
+
+    verified_rank = 0 if row.get("verified") else 1
+    source_rank = -SOURCE_TRUST_RANK.get(str(row.get("source") or "estimated"), 0)
+    return (match_tier, verified_rank, source_rank, norm_name)
+
+
+def _find_food_matches(
+    supabase: Client, query: str, limit: int = 5
+) -> tuple[list[dict[str, Any]], bool]:
+    """
+    Search food_reference for matching entries.
+    Returns (matches, exact_match_found).
+    """
+    norm_query = _normalize_food_name(query)
+    if not norm_query:
+        return [], False
+
+    res = supabase.table("food_reference").select("*").limit(500).execute()
+    rows = res.data or []
+    scored: list[tuple[tuple[int, int, int, str], dict[str, Any]]] = []
+    for row in rows:
+        score = _match_food_score(row, norm_query)
+        if score is not None:
+            scored.append((score, row))
+
+    scored.sort(key=lambda item: item[0])
+    exact = bool(scored and scored[0][0][0] == 0)
+    return [row for _, row in scored[:limit]], exact
+
+
+def _format_food_entry(row: dict[str, Any]) -> str:
+    """Format a food_reference row for MCP text output."""
+    serving_size = float(row.get("serving_size") or 1)
+    serving_str = f"{serving_size:g} {row.get('serving_unit') or 'serving'}"
+    source = row.get("source") or "estimated"
+    verified_tag = " [verified]" if row.get("verified") else ""
+    parts = [
+        f"- [id={row.get('id')}] {row.get('name')} ({serving_str}): "
+        f"{row.get('calories')} kcal, {row.get('protein') or 0}g P, "
+        f"{row.get('carbs') or 0}g C, {row.get('fat') or 0}g F "
+        f"| source={source}{verified_tag}"
+    ]
+    aliases = row.get("aliases") or []
+    if aliases:
+        parts.append(f"aliases={', '.join(aliases)}")
+    notes = row.get("notes")
+    if notes:
+        parts.append(f"notes={notes}")
+    return " | ".join(parts)
+
+
+def _check_reference_mismatch(
+    supabase: Client, food_name: str, calories: int
+) -> Optional[str]:
+    """Warn if an exact food_reference entry exists with noticeably different calories."""
+    try:
+        matches, exact = _find_food_matches(supabase, food_name, limit=1)
+    except Exception:
+        # Don't break log_meal if food_reference hasn't been created yet
+        return None
+    if not exact or not matches:
+        return None
+    ref = matches[0]
+    ref_cal = int(ref.get("calories") or 0)
+    diff = abs(calories - ref_cal)
+    threshold = max(10, round(max(ref_cal, 1) * 0.10))
+    if diff > threshold:
+        serving_size = float(ref.get("serving_size") or 1)
+        verified_tag = " [verified]" if ref.get("verified") else ""
+        return (
+            f"Note: '{ref.get('name')}' has a reference entry "
+            f"({ref_cal} kcal per {serving_size:g} {ref.get('serving_unit') or 'serving'}, "
+            f"{ref.get('protein') or 0}g P, {ref.get('carbs') or 0}g C, {ref.get('fat') or 0}g F, "
+            f"source={ref.get('source') or 'estimated'}{verified_tag}). "
+            f"Logged {calories} kcal."
+        )
+    return None
+
+
 MCP_TOOLS = [
     {
+        "name": "lookup_food",
+        "description": (
+            "Look up canonical calories and macros for a food in the personal "
+            "food_reference table. Always call this before log_meal so repeated "
+            "foods use consistent values (scale by serving size if needed)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Food name or alias to search for.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "default": 5,
+                    "description": "Maximum number of matching entries to return.",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "save_food_reference",
+        "description": (
+            "Save or update a canonical food entry in the personal food_reference "
+            "lookup table for consistent future logging. Source trust hierarchy "
+            "(highest to lowest): 'label' (package nutrition label), 'usda' (official "
+            "nutrition database), 'user' (user-verified/weighed portion), 'estimated' "
+            "(AI estimate fallback). Higher-trust or verified entries are protected "
+            "from being downgraded unless overwrite=true."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Canonical food name (e.g., 'Fage 0% Greek yogurt').",
+                },
+                "serving_size": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "default": 1,
+                    "description": "Reference serving size quantity (defaults to 1).",
+                },
+                "serving_unit": {
+                    "type": "string",
+                    "default": "serving",
+                    "description": "Unit for serving_size (e.g., 'g', 'ml', 'slice', 'egg', 'serving').",
+                },
+                "calories": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Calories (kcal) per reference serving.",
+                },
+                "protein": {
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 0,
+                    "description": "Protein in grams per reference serving.",
+                },
+                "carbs": {
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 0,
+                    "description": "Carbohydrates in grams per reference serving.",
+                },
+                "fat": {
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 0,
+                    "description": "Fat in grams per reference serving.",
+                },
+                "source": {
+                    "type": "string",
+                    "enum": list(ALLOWED_FOOD_SOURCES),
+                    "default": "estimated",
+                    "description": "Data source: 'label', 'usda', 'user', or 'estimated'.",
+                },
+                "verified": {
+                    "type": "boolean",
+                    "description": "Whether this entry is verified (defaults to true for label/usda/user, false for estimated).",
+                },
+                "aliases": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional alternative names for matching.",
+                },
+                "notes": {
+                    "type": "string",
+                    "description": "Optional preparation or brand notes.",
+                },
+                "overwrite": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Set true to explicitly overwrite a higher-trust or verified entry.",
+                },
+            },
+            "required": ["name", "calories"],
+        },
+    },
+    {
         "name": "log_meal",
-        "description": "Log a meal for today into the Calorie Tracker.",
+        "description": (
+            "Log a meal for today into the Calorie Tracker. Call lookup_food first "
+            "to reuse consistent calories and macros for known foods."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -399,6 +637,129 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
 
     today_iso = date.today().isoformat()
 
+    if name == "lookup_food":
+        query = str(args.get("query", "")).strip()
+        if not query:
+            return "Invalid arguments. query must be non-empty.", True
+        try:
+            limit = max(1, min(20, int(args.get("limit", 5) or 5)))
+        except (TypeError, ValueError):
+            return "Invalid limit parameter.", True
+        matches, exact = _find_food_matches(supabase, query, limit=limit)
+        if not matches:
+            return (
+                f"No reference entries found for '{query}'. "
+                "You can save one with save_food_reference "
+                "(use source='estimated' unless based on a nutrition label, USDA, or user-verified portion).",
+                False,
+            )
+        header = (
+            f"Found {len(matches)} reference match(es) for '{query}'"
+            + (" (exact match):" if exact else ":")
+        )
+        return "\n".join([header, *(_format_food_entry(r) for r in matches)]), False
+
+    if name == "save_food_reference":
+        food_name = str(args.get("name", "")).strip()
+        norm_name = _normalize_food_name(food_name)
+        serving_unit = str(args.get("serving_unit", "serving") or "serving").strip() or "serving"
+        source = str(args.get("source", "estimated") or "estimated").strip().lower()
+        overwrite = bool(args.get("overwrite", False))
+        notes = args.get("notes")
+        notes_clean = str(notes).strip() if notes is not None and str(notes).strip() else None
+        raw_aliases = args.get("aliases") or []
+        if not isinstance(raw_aliases, list):
+            return "Invalid arguments. aliases must be an array of strings.", True
+        aliases = sorted(
+            {
+                re.sub(r"\s+", " ", str(a).strip())
+                for a in raw_aliases
+                if str(a).strip() and _normalize_food_name(str(a)) != norm_name
+            }
+        )
+
+        try:
+            serving_size = float(args.get("serving_size", 1) if args.get("serving_size") is not None else 1)
+            calories = int(args.get("calories", -1))
+            protein = round(float(args.get("protein", 0) or 0), 1)
+            carbs = round(float(args.get("carbs", 0) or 0), 1)
+            fat = round(float(args.get("fat", 0) or 0), 1)
+        except (TypeError, ValueError):
+            return "Invalid numeric value for serving_size, calories, or macros.", True
+
+        if (
+            not food_name
+            or serving_size <= 0
+            or calories < 0
+            or protein < 0
+            or carbs < 0
+            or fat < 0
+            or source not in ALLOWED_FOOD_SOURCES
+        ):
+            return (
+                f"Invalid arguments. name non-empty, serving_size > 0, calories/macros >= 0, "
+                f"source must be one of {ALLOWED_FOOD_SOURCES}.",
+                True,
+            )
+
+        if "verified" in args and args.get("verified") is not None:
+            verified = bool(args.get("verified"))
+        else:
+            verified = source != "estimated"
+
+        existing_res = (
+            supabase.table("food_reference")
+            .select("*")
+            .eq("normalized_name", norm_name)
+            .limit(1)
+            .execute()
+        )
+        existing_rows = existing_res.data or []
+        existing = existing_rows[0] if existing_rows else None
+
+        if existing and not overwrite:
+            existing_source = str(existing.get("source") or "estimated")
+            existing_verified = bool(existing.get("verified"))
+            existing_rank = SOURCE_TRUST_RANK.get(existing_source, 0)
+            new_rank = SOURCE_TRUST_RANK.get(source, 0)
+            if (existing_verified and not verified) or new_rank < existing_rank:
+                return (
+                    f"Refused to downgrade existing reference entry for '{existing.get('name')}' "
+                    f"(source={existing_source}{' [verified]' if existing_verified else ''}) "
+                    f"with lower-trust data (source={source}{' [verified]' if verified else ''}). "
+                    "Pass overwrite=true to force an update.\n"
+                    + _format_food_entry(existing),
+                    True,
+                )
+
+        payload = {
+            "name": food_name,
+            "normalized_name": norm_name,
+            "aliases": aliases,
+            "serving_size": serving_size,
+            "serving_unit": serving_unit,
+            "calories": calories,
+            "protein": protein,
+            "carbs": carbs,
+            "fat": fat,
+            "source": source,
+            "verified": verified,
+            "notes": notes_clean,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        res = (
+            supabase.table("food_reference")
+            .upsert(payload, on_conflict="normalized_name")
+            .execute()
+        )
+        saved = (res.data or [payload])[0]
+        action = "Updated" if existing else "Saved"
+        lines = [f"{action} food reference:", _format_food_entry(saved)]
+        atwater_note = _check_atwater_consistency(calories, protein, carbs, fat)
+        if atwater_note:
+            lines.append(atwater_note)
+        return "\n".join(lines), False
+
     if name == "log_meal":
         meal_type = str(args.get("meal_type", "")).strip()
         food_name = str(args.get("food_name", "")).strip()
@@ -436,11 +797,17 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
             }
         ).execute()
         row = (res.data or [{}])[0]
-        return (
+        lines = [
             f"Logged {meal_type}: {food_name} "
-            f"({calories} kcal, {protein}g P, {carbs}g C, {fat}g F) [id={row.get('id')}].",
-            False,
-        )
+            f"({calories} kcal, {protein}g P, {carbs}g C, {fat}g F) [id={row.get('id')}]."
+        ]
+        atwater_note = _check_atwater_consistency(calories, protein, carbs, fat)
+        if atwater_note:
+            lines.append(atwater_note)
+        ref_note = _check_reference_mismatch(supabase, food_name, calories)
+        if ref_note:
+            lines.append(ref_note)
+        return "\n".join(lines), False
 
     if name == "get_today_meals":
         res = (
