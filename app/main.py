@@ -787,3 +787,116 @@ def delete_meal(request: Request, meal_id: int):
             )
 
     return RedirectResponse(url="/", status_code=303)
+
+
+@app.get("/labs", response_class=HTMLResponse)
+def labs_page(
+    request: Request,
+    sample_type: str = "",
+    flagged: int = 0,
+    q: str = "",
+    error: Optional[str] = None,
+):
+    """Read-only view of blood and urine lab test results grouped by date and sample type."""
+    if not is_authenticated(request):
+        return RedirectResponse(url="/", status_code=303)
+
+    sample_filter = sample_type.strip()
+    if sample_filter not in ("Blood", "Urine", "Other"):
+        sample_filter = ""
+    search_q = q.strip()
+    flagged_only = bool(flagged)
+
+    db_error = None
+    rows = []
+    supabase = get_supabase_client()
+    if supabase is None:
+        db_error = (
+            "Supabase is not configured yet. Add SUPABASE_URL and SUPABASE_KEY "
+            "to your .env file and restart the server."
+        )
+    else:
+        try:
+            query = supabase.table("lab_results").select("*")
+            if sample_filter:
+                query = query.eq("sample_type", sample_filter)
+            if flagged_only:
+                query = query.in_("flag", ["low", "high", "abnormal"])
+            if search_q:
+                query = query.ilike("marker_name", f"%{search_q}%")
+            res = (
+                query.order("test_date", desc=True)
+                .order("sample_type", desc=False)
+                .order("panel", desc=False)
+                .order("marker_name", desc=False)
+                .limit(500)
+                .execute()
+            )
+            rows = res.data or []
+        except Exception as exc:
+            db_error = f"Could not load lab results: {exc}"
+
+    # Group rows by (test_date, sample_type, source_file)
+    groups_map: dict[tuple[str, str, str], dict] = {}
+    flagged_total = 0
+    for r in rows:
+        flag_val = r.get("flag")
+        if flag_val in ("low", "high", "abnormal"):
+            flagged_total += 1
+        key = (
+            str(r.get("test_date") or ""),
+            str(r.get("sample_type") or "Other"),
+            str(r.get("source_file") or ""),
+        )
+        grp = groups_map.setdefault(
+            key,
+            {
+                "test_date": key[0],
+                "sample_type": key[1],
+                "source_file": key[2],
+                "source_drive_id": r.get("source_drive_id"),
+                "source_language": r.get("source_language"),
+                "items": [],
+            },
+        )
+        if not grp["source_drive_id"] and r.get("source_drive_id"):
+            grp["source_drive_id"] = r.get("source_drive_id")
+        if not grp["source_language"] and r.get("source_language"):
+            grp["source_language"] = r.get("source_language")
+        grp["items"].append(r)
+
+    groups = list(groups_map.values())
+
+    return templates.TemplateResponse(
+        request=request,
+        name="labs.html",
+        context={
+            "groups": groups,
+            "total_results": len(rows),
+            "flagged_total": flagged_total,
+            "sample_filter": sample_filter,
+            "flagged_only": flagged_only,
+            "search_q": search_q,
+            "db_error": db_error,
+            "error": error,
+        },
+    )
+
+
+@app.post("/labs/delete/{result_id}")
+def delete_lab_result_route(request: Request, result_id: int):
+    """Delete a single lab result row by ID."""
+    if not is_authenticated(request):
+        return RedirectResponse(url="/", status_code=303)
+
+    supabase = get_supabase_client()
+    if supabase is not None:
+        try:
+            supabase.table("lab_results").delete().eq("id", result_id).execute()
+        except Exception as exc:
+            return RedirectResponse(
+                url=f"/labs?error=Failed+to+delete+result:+{exc}",
+                status_code=303,
+            )
+
+    return RedirectResponse(url="/labs", status_code=303)

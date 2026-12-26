@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#059669" />
+    <title>Lab Results · Calorie Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+    <div class="mx-auto max-w-md px-4 pt-6 pb-12">
+        <!-- Header -->
+        <header class="mb-5 flex items-center justify-between gap-2">
+            <div>
+                <p class="text-xs font-semibold uppercase tracking-wider text-emerald-600">Medical</p>
+                <h1 class="text-xl font-bold tracking-tight text-slate-900">Lab Results</h1>
+            </div>
+            <nav class="flex rounded-xl bg-slate-200/70 p-0.5 text-xs font-medium">
+                <a href="/" class="rounded-lg px-2.5 py-1 text-slate-600 transition hover:text-slate-900">Today</a>
+                <a href="/trends" class="rounded-lg px-2.5 py-1 text-slate-600 transition hover:text-slate-900">Trends</a>
+                <a href="/labs" class="rounded-lg bg-white px-2.5 py-1 text-slate-900 shadow-sm">Labs</a>
+            </nav>
+        </header>
+
+        <!-- Search & Filters -->
+        <form action="/labs" method="get" class="mb-4 space-y-2.5">
+            <div class="flex gap-2">
+                <input type="search" name="q" value="{{ search_q }}" placeholder="Search marker (e.g. Ferritin, TSH)..."
+                    class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20" />
+                {% if sample_filter %}
+                <input type="hidden" name="sample_type" value="{{ sample_filter }}" />
+                {% endif %}
+                {% if flagged_only %}
+                <input type="hidden" name="flagged" value="1" />
+                {% endif %}
+                <button type="submit"
+                    class="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700">
+                    Go
+                </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+                <a href="/labs?q={{ search_q }}{% if flagged_only %}&flagged=1{% endif %}"
+                    class="rounded-xl px-3 py-1.5 transition {% if not sample_filter %}bg-emerald-600 text-white shadow-sm{% else %}bg-white text-slate-600 ring-1 ring-slate-200{% endif %}">
+                    All
+                </a>
+                <a href="/labs?sample_type=Blood&q={{ search_q }}{% if flagged_only %}&flagged=1{% endif %}"
+                    class="rounded-xl px-3 py-1.5 transition {% if sample_filter == 'Blood' %}bg-emerald-600 text-white shadow-sm{% else %}bg-white text-slate-600 ring-1 ring-slate-200{% endif %}">
+                    Blood
+                </a>
+                <a href="/labs?sample_type=Urine&q={{ search_q }}{% if flagged_only %}&flagged=1{% endif %}"
+                    class="rounded-xl px-3 py-1.5 transition {% if sample_filter == 'Urine' %}bg-emerald-600 text-white shadow-sm{% else %}bg-white text-slate-600 ring-1 ring-slate-200{% endif %}">
+                    Urine
+                </a>
+                <a href="/labs?sample_type={{ sample_filter }}&q={{ search_q }}{% if not flagged_only %}&flagged=1{% endif %}"
+                    class="ml-auto rounded-xl px-3 py-1.5 transition {% if flagged_only %}bg-amber-500 text-white shadow-sm{% else %}bg-white text-slate-600 ring-1 ring-slate-200{% endif %}">
+                    Flagged only{% if flagged_total %} ({{ flagged_total }}){% endif %}
+                </a>
+            </div>
+        </form>
+
+        {% if db_error %}
+        <div class="mb-4 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200">
+            {{ db_error }}
+        </div>
+        {% endif %}
+
+        {% if error %}
+        <div class="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">
+            {{ error }}
+        </div>
+        {% endif %}
+
+        <!-- Summary bar -->
+        {% if groups %}
+        <p class="mb-3 text-xs text-slate-500">
+            Showing <span class="font-semibold text-slate-700">{{ total_results }}</span> measure(s) across
+            <span class="font-semibold text-slate-700">{{ groups|length }}</span> report(s).
+        </p>
+        {% endif %}
+
+        <!-- Grouped Results -->
+        {% if not groups %}
+        <div class="rounded-3xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200/80">
+            <p class="text-sm font-medium text-slate-700">No lab results yet</p>
+            <p class="mt-1 text-xs text-slate-500">
+                Attach a blood or urine test PDF/photo in Gemini and ask it to extract and save the results to this app.
+            </p>
+        </div>
+        {% else %}
+        <div class="space-y-4">
+            {% for grp in groups %}
+            <section class="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200/80">
+                <div class="flex items-start justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-sm font-bold text-slate-900">{{ grp.test_date }}</span>
+                            <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 ring-1 ring-emerald-200/70">
+                                {{ grp.sample_type }}
+                            </span>
+                            {% if grp.source_language and grp.source_language != 'en' %}
+                            <span class="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500">
+                                {{ grp.source_language }}→en
+                            </span>
+                            {% endif %}
+                        </div>
+                        {% if grp.source_file %}
+                        <p class="mt-0.5 truncate text-[11px] text-slate-500">
+                            {% if grp.source_drive_id %}
+                            <a href="https://drive.google.com/file/d/{{ grp.source_drive_id }}/view" target="_blank"
+                                rel="noopener noreferrer" class="underline decoration-slate-300 hover:text-emerald-700">
+                                {{ grp.source_file }}
+                            </a>
+                            {% else %}
+                            {{ grp.source_file }}
+                            {% endif %}
+                        </p>
+                        {% endif %}
+                    </div>
+                    <span class="text-[11px] font-medium text-slate-400">{{ grp.items|length }} items</span>
+                </div>
+
+                <ul class="divide-y divide-slate-100">
+                    {% for item in grp.items %}
+                    <li class="flex items-start justify-between gap-3 px-4 py-3">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-sm font-semibold text-slate-900">{{ item.marker_name }}</span>
+                                {% if item.flag == 'low' %}
+                                <span class="rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200">Low</span>
+                                {% elif item.flag == 'high' %}
+                                <span class="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">High</span>
+                                {% elif item.flag == 'abnormal' %}
+                                <span class="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200">Abnormal</span>
+                                {% elif item.flag == 'normal' %}
+                                <span class="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">Normal</span>
+                                {% endif %}
+                            </div>
+                            {% if item.original_name and item.original_name|lower != item.marker_name|lower %}
+                            <p class="text-[11px] text-slate-400">{{ item.original_name }}</p>
+                            {% endif %}
+                            {% if item.panel or item.ref_text or (item.ref_low is not none or item.ref_high is not none) %}
+                            <p class="mt-0.5 text-[11px] text-slate-500">
+                                {% if item.panel %}<span>{{ item.panel }}</span>{% endif %}
+                                {% if item.panel and (item.ref_text or item.ref_low is not none or item.ref_high is not none) %} · {% endif %}
+                                {% if item.ref_text %}
+                                Ref: {{ item.ref_text }}
+                                {% elif item.ref_low is not none and item.ref_high is not none %}
+                                Ref: {{ item.ref_low }}–{{ item.ref_high }}{% if item.unit %} {{ item.unit }}{% endif %}
+                                {% elif item.ref_low is not none %}
+                                Ref: ≥ {{ item.ref_low }}{% if item.unit %} {{ item.unit }}{% endif %}
+                                {% elif item.ref_high is not none %}
+                                Ref: ≤ {{ item.ref_high }}{% if item.unit %} {{ item.unit }}{% endif %}
+                                {% endif %}
+                            </p>
+                            {% endif %}
+                            {% if item.notes %}
+                            <p class="mt-0.5 text-[11px] italic text-slate-400">{{ item.notes }}</p>
+                            {% endif %}
+                        </div>
+
+                        <div class="flex shrink-0 items-center gap-2">
+                            <div class="text-right">
+                                <p class="text-sm font-bold text-slate-900">
+                                    {% if item.value_text %}
+                                    {{ item.value_text }}
+                                    {% elif item.value_numeric is not none %}
+                                    {{ item.value_numeric }}
+                                    {% else %}
+                                    —
+                                    {% endif %}
+                                </p>
+                                {% if item.unit %}
+                                <p class="text-[11px] text-slate-500">{{ item.unit }}</p>
+                                {% endif %}
+                            </div>
+                            <form action="/labs/delete/{{ item.id }}" method="post">
+                                <button type="submit" aria-label="Delete {{ item.marker_name }}"
+                                    class="rounded-lg p-1 text-slate-300 transition hover:bg-rose-50 hover:text-rose-600">
+                                    ✕
+                                </button>
+                            </form>
+                        </div>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </section>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+</body>
+
+</html>
