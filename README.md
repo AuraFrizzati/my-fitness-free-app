@@ -15,11 +15,11 @@ A free, personal, mobile-first calorie and macronutrient tracker designed to run
 
 | Tool / Library | Role in the Project |
 | :--- | :--- |
-| **Python & FastAPI** | Web backend, HTML rendering, OAuth 2.0 (PKCE), and `/mcp` server (`main.py`, `mcp_server.py`) |
+| **Python & FastAPI** | Web backend, HTML rendering, OAuth 2.0 (PKCE), and `/mcp` server (`app/main.py`, `app/mcp/server.py`, root `main.py` shim) |
 | **Jinja2, Tailwind CSS & SVG** | Mobile-friendly UI, PWA manifest, macro doughnut chart, and 7-day trend line chart (`templates/index.html`) |
 | **Supabase (PostgreSQL)** | Cloud database storing the `meals` table via the official `supabase` HTTPS Python client |
 | **Render** | Free cloud ASGI hosting (`uvicorn`) with automatic deploys from GitHub |
-| **Garmin Connect (`garminconnect`)** | Reads today's total, active, and resting calories burned (`garmin_helper.py`) |
+| **Garmin Connect (`garminconnect`)** | Reads today's total, active, and resting calories burned (`app/integrations/garmin.py`) |
 | **Gemini App (MCP Connector)** | Natural-language meal logging and multi-day diet/health pattern analysis |
 | **`itsdangerous` & `python-dotenv`** | Signed session cookies, stateless OAuth tokens, and `.env` configuration |
 
@@ -129,7 +129,8 @@ Render is the easiest zero-cost option because it **does not ask for a credit ca
 
 ### Why FastAPI + Server-Side Templates (Jinja2)
 - Instead of building a separate React/Vue frontend and calling Supabase from the browser, FastAPI renders HTML directly on the server using [`templates/index.html`](templates/index.html).
-- This keeps the codebase to a single Python file ([`main.py`](main.py)) and a single HTML template, with zero JavaScript build steps.
+- This keeps the codebase focused and lightweight with zero JavaScript build steps.
+- Code is organized into a clean package hierarchy (`app/main.py`, `app/integrations/garmin.py`, `app/mcp/server.py`, and `scripts/backfill_garmin.py`), while a thin root [`main.py`](main.py) re-exports `app` so `uvicorn main:app` continues to work on Render and locally.
 - Tailwind CSS is loaded via CDN so styling works out of the box and stays responsive on mobile screens.
 
 ### Why the Official `supabase` Python Client (HTTPS API)
@@ -152,11 +153,11 @@ Render is the easiest zero-cost option because it **does not ask for a credit ca
 ### Daily Totals, Garmin Burned & Progress Calculation
 - On `GET /`, FastAPI queries `meals` filtered by `date = date.today().isoformat()`, ordered newest-first (`id` descending).
 - It sums `calories` and `protein` in Python, computes the percentage against `DAILY_CALORIE_TARGET`, clamps the CSS progress bar width between `0%` and `100%` (turning red if you go over target), and passes everything into the template.
-- If `GARMIN_EMAIL` and `GARMIN_PASSWORD` are set, [`garmin_helper.py`](garmin_helper.py) fetches today's `totalKilocalories`, `activeKilocalories`, and `bmrKilocalories` from Garmin Connect using `garminconnect`. (Garmin doesn't offer a public personal API to push food calories *into* Garmin, so pulling burned calories *into* this app gives you a single dashboard.) Results are cached in memory for 5 minutes (with OAuth tokens saved in `/tmp/garmin_tokens`) and can be refreshed anytime via `↻ Sync` (`/?refresh_garmin=1`). A second dynamic progress bar compares calories eaten against Garmin burned (`deficit` vs. `surplus`).
+- If `GARMIN_EMAIL` and `GARMIN_PASSWORD` are set, [`app/integrations/garmin.py`](app/integrations/garmin.py) fetches today's `totalKilocalories`, `activeKilocalories`, and `bmrKilocalories` from Garmin Connect using `garminconnect`. (Garmin doesn't offer a public personal API to push food calories *into* Garmin, so pulling burned calories *into* this app gives you a single dashboard.) Results are cached in memory for 5 minutes (with OAuth tokens saved in `/tmp/garmin_tokens`) and can be refreshed anytime via `↻ Sync` (`/?refresh_garmin=1`). A second dynamic progress bar compares calories eaten against Garmin burned (`deficit` vs. `surplus`).
 - Form submissions (`POST /add`, `POST /delete/{meal_id}`, `POST /login`) return a `303 See Other` redirect back to `/` (the **Post/Redirect/Get** pattern) so refreshing the page in your browser never accidentally resubmits a meal.
 
 ### Gemini MCP Server & OAuth 2.0 (PKCE)
-- [`mcp_server.py`](mcp_server.py) exposes a stateless **Streamable HTTP** MCP endpoint at `POST /mcp` with three tools: `log_meal`, `get_today_meals` (including Garmin burned/net stats), and `delete_meal`.
+- [`app/mcp/server.py`](app/mcp/server.py) exposes a stateless **Streamable HTTP** MCP endpoint at `POST /mcp` with three tools: `log_meal`, `get_today_meals` (including Garmin burned/net stats), and `delete_meal`.
 - When Gemini connects without a token, `/mcp` returns `401 Unauthorized` with a `WWW-Authenticate` header pointing to `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`.
 - Gemini automatically registers via `POST /oauth/register`, opens `/oauth/authorize` (which asks for your `APP_PIN`), and exchanges the authorization code + PKCE `S256` verifier at `POST /oauth/token`.
 - All OAuth codes, access tokens, and refresh tokens are signed with `SECRET_KEY` via `itsdangerous`—requiring no extra database tables and surviving Render restarts.

@@ -241,5 +241,5 @@ def get_garmin_stats_for_date(
 
 
 def get_today_garmin_stats(force_refresh: bool = False) -> dict[str, Any]:
-    """Convenience wrapper for today's Garmin stats (used by main.py and mcp_server.py)."""
+    """Convenience wrapper for today's Garmin stats (used by app.main and app.mcp.server)."""
     return get_garmin_stats_for_date(date.today(), force_refresh=force_refresh)

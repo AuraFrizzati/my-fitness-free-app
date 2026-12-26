@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from supabase import Client
 
-from garmin_helper import get_today_garmin_stats
+from app.integrations.garmin import get_today_garmin_stats
 
 router = APIRouter()
 

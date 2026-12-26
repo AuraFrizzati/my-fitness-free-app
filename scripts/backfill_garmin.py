@@ -2,20 +2,27 @@
 Backfill historical Garmin health & menstrual cycle metrics into Supabase.
 
 Usage:
-    python backfill_garmin.py --days 365
-    python backfill_garmin.py --days 60 --delay 1.5
+    python scripts/backfill_garmin.py --days 365
+    python scripts/backfill_garmin.py --days 60 --delay 1.5
 """
 
 import argparse
 import os
+import sys
 import time
 from datetime import date, timedelta
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from supabase import create_client
 
-from garmin_helper import get_garmin_stats_for_date
+# Allow running directly as `python scripts/backfill_garmin.py`
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from app.integrations.garmin import get_garmin_stats_for_date
 
 
 def _get_supabase():
