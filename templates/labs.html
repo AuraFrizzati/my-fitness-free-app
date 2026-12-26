@@ -120,11 +120,11 @@
                         </p>
                         {% endif %}
                     </div>
-                    <span class="text-[11px] font-medium text-slate-400">{{ grp.items|length }} items</span>
+                    <span class="text-[11px] font-medium text-slate-400">{{ grp["items"]|length }} items</span>
                 </div>
 
                 <ul class="divide-y divide-slate-100">
-                    {% for item in grp.items %}
+                    {% for item in grp["items"] %}
                     <li class="flex items-start justify-between gap-3 px-4 py-3">
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-1.5">
