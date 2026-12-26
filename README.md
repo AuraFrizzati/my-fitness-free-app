@@ -157,7 +157,8 @@ Render is the easiest zero-cost option because it **does not ask for a credit ca
 - Form submissions (`POST /add`, `POST /delete/{meal_id}`, `POST /login`) return a `303 See Other` redirect back to `/` (the **Post/Redirect/Get** pattern) so refreshing the page in your browser never accidentally resubmits a meal.
 
 ### Gemini MCP Server & OAuth 2.0 (PKCE)
-- [`app/mcp/server.py`](app/mcp/server.py) exposes a stateless **Streamable HTTP** MCP endpoint at `POST /mcp` with three tools: `log_meal`, `get_today_meals` (including Garmin burned/net stats), and `delete_meal`.
+- [`app/mcp/server.py`](app/mcp/server.py) exposes a stateless **Streamable HTTP** MCP endpoint at `POST /mcp` with tools for meals (`log_meal`, `get_today_meals`, `delete_meal`), history (`get_health_and_nutrition_history`), and lab results (`log_lab_results`, `get_lab_results`, `delete_lab_result`).
+- **Lab test workflow (blood & urine):** Keep original PDFs, docs, or photos (in Portuguese, English, or Italian) in Google Drive. Attach a file in Gemini and ask *"Extract all blood and urine test results in English and save them."* Gemini translates `marker_name` and qualitative values to English, preserves `original_name` and the lab-printed unit/value, and batch-upserts into `public.lab_results` deduplicated by `(test_date, sample_type, marker_name, source_file)`. You can review and filter results at `/labs`.
 - When Gemini connects without a token, `/mcp` returns `401 Unauthorized` with a `WWW-Authenticate` header pointing to `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`.
 - Gemini automatically registers via `POST /oauth/register`, opens `/oauth/authorize` (which asks for your `APP_PIN`), and exchanges the authorization code + PKCE `S256` verifier at `POST /oauth/token`.
 - All OAuth codes, access tokens, and refresh tokens are signed with `SECRET_KEY` via `itsdangerous`—requiring no extra database tables and surviving Render restarts.

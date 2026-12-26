@@ -26,6 +26,9 @@ from app.integrations.garmin import get_today_garmin_stats
 router = APIRouter()
 
 ALLOWED_MEAL_TYPES = ("Breakfast", "Lunch", "Dinner", "Snack")
+ALLOWED_SAMPLE_TYPES = ("Blood", "Urine", "Other")
+ALLOWED_LAB_FLAGS = ("low", "normal", "high", "abnormal")
+ALLOWED_SOURCE_LANGUAGES = ("en", "pt", "it", "other")
 ACCESS_TOKEN_MAX_AGE = 60 * 60 * 24 * 30  # 30 days
 REFRESH_TOKEN_MAX_AGE = 60 * 60 * 24 * 90  # 90 days
 AUTH_CODE_MAX_AGE = 60 * 10  # 10 minutes
@@ -388,7 +391,213 @@ MCP_TOOLS = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "log_lab_results",
+        "description": (
+            "Batch-insert or update blood and urine lab test results extracted from a PDF, "
+            "document, or photo (e.g., from Google Drive). "
+            "IMPORTANT normalization rules: "
+            "(1) Always translate marker_name and qualitative value_text into standardized English "
+            "(e.g., 'Hemoglobina'/'Emoglobina' -> 'Hemoglobin', 'Ferritina' -> 'Ferritin', 'Negativo' -> 'Negative'). "
+            "(2) Preserve the exact original label from the report in original_name and set source_language ('en', 'pt', 'it', or 'other'). "
+            "(3) Store the lab-printed value and unit as-is (do NOT convert units); convert decimal commas like '12,4' to 12.4 for value_numeric/ref_low/ref_high. "
+            "(4) For qualitative or censored results (e.g., 'Negative', 'Clear', '< 0.5'), store them in value_text and leave value_numeric null. "
+            "(5) Set source_file to the exact filename so re-importing the same report updates rows cleanly instead of duplicating them."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "test_date": {
+                    "type": "string",
+                    "description": "Date the sample was collected/tested in YYYY-MM-DD format.",
+                },
+                "sample_type": {
+                    "type": "string",
+                    "enum": list(ALLOWED_SAMPLE_TYPES),
+                    "description": "Sample type: Blood, Urine, or Other.",
+                },
+                "source_file": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Original filename in Google Drive (used for deduplication on re-import).",
+                },
+                "source_drive_id": {
+                    "type": "string",
+                    "description": "Optional Google Drive file ID for linking back to the source document.",
+                },
+                "source_language": {
+                    "type": "string",
+                    "enum": list(ALLOWED_SOURCE_LANGUAGES),
+                    "description": "Language of the original report: en, pt, it, or other.",
+                },
+                "results": {
+                    "type": "array",
+                    "minItems": 1,
+                    "description": "List of individual biomarker measurements extracted from the report.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "marker_name": {
+                                "type": "string",
+                                "description": "Standardized English biomarker name (e.g., 'Ferritin', 'TSH', 'Hemoglobin').",
+                            },
+                            "original_name": {
+                                "type": "string",
+                                "description": "Exact label as printed on the report (PT/EN/IT).",
+                            },
+                            "panel": {
+                                "type": "string",
+                                "description": "Optional panel/section name in English (e.g., 'CBC', 'Lipid Panel', 'Thyroid', 'Urinalysis', 'Hormones').",
+                            },
+                            "value_numeric": {
+                                "type": "number",
+                                "description": "Numeric result as printed (decimal dot, e.g., 12.4). Omit/null for qualitative results.",
+                            },
+                            "value_text": {
+                                "type": "string",
+                                "description": "Qualitative or raw text result in English (e.g., 'Negative', 'Clear', '< 0.5').",
+                            },
+                            "unit": {
+                                "type": "string",
+                                "description": "Unit exactly as printed (e.g., 'g/dL', 'ng/mL', 'mg/dL').",
+                            },
+                            "ref_low": {
+                                "type": "number",
+                                "description": "Lower bound of numeric reference range, if provided.",
+                            },
+                            "ref_high": {
+                                "type": "number",
+                                "description": "Upper bound of numeric reference range, if provided.",
+                            },
+                            "ref_text": {
+                                "type": "string",
+                                "description": "Full reference range text as printed (or translated if qualitative/phase-specific).",
+                            },
+                            "flag": {
+                                "type": "string",
+                                "enum": list(ALLOWED_LAB_FLAGS),
+                                "description": "Optional flag: low, normal, high, or abnormal. Auto-computed from ref_low/ref_high if omitted.",
+                            },
+                            "notes": {
+                                "type": "string",
+                                "description": "Optional notes (e.g., fasting state, cycle phase, lab comment).",
+                            },
+                        },
+                        "required": ["marker_name"],
+                    },
+                },
+            },
+            "required": ["test_date", "sample_type", "results"],
+        },
+    },
+    {
+        "name": "get_lab_results",
+        "description": (
+            "Query stored blood and urine lab test results from Supabase. "
+            "Use this to check latest biomarkers, track trends across multiple test dates, "
+            "find abnormal/flagged values, or cross-reference labs with nutrition and Garmin data. "
+            "Note: units are stored as printed on each source report, so convert units when comparing across labs."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "marker_name": {
+                    "type": "string",
+                    "description": "Optional case-insensitive substring filter on English marker_name (e.g., 'ferritin', 'tsh').",
+                },
+                "sample_type": {
+                    "type": "string",
+                    "enum": list(ALLOWED_SAMPLE_TYPES),
+                    "description": "Optional filter: Blood, Urine, or Other.",
+                },
+                "start_date": {
+                    "type": "string",
+                    "description": "Optional start date filter (YYYY-MM-DD, inclusive).",
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": "Optional end date filter (YYYY-MM-DD, inclusive).",
+                },
+                "flagged_only": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "If true, return only results flagged low, high, or abnormal.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 500,
+                    "default": 100,
+                    "description": "Maximum number of rows to return (default 100, max 500).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "delete_lab_result",
+        "description": (
+            "Delete either a single lab result by result_id, or all lab results matching "
+            "a source_file (useful before re-importing a corrected report)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "result_id": {
+                    "type": "integer",
+                    "description": "The numeric ID of a single lab result row to delete.",
+                },
+                "source_file": {
+                    "type": "string",
+                    "description": "Delete all rows imported from this exact source_file name.",
+                },
+            },
+        },
+    },
 ]
+
+
+def _parse_optional_float(val: Any) -> Optional[float]:
+    """Parse an optional numeric value, accepting decimal commas like '12,4'."""
+    if val is None or val == "":
+        return None
+    if isinstance(val, bool):
+        raise ValueError("Boolean is not a valid number.")
+    if isinstance(val, (int, float)):
+        return float(val)
+    text = str(val).strip()
+    if not text:
+        return None
+    # Handle European decimal comma when no dot is present
+    if "," in text and "." not in text:
+        text = text.replace(",", ".")
+    return float(text)
+
+
+def _validate_iso_date(val: Any) -> Optional[str]:
+    """Return canonical YYYY-MM-DD string if valid, else None."""
+    if not val:
+        return None
+    text = str(val).strip()[:10]
+    try:
+        return date.fromisoformat(text).isoformat()
+    except ValueError:
+        return None
+
+
+def _infer_lab_flag(
+    value_numeric: Optional[float],
+    ref_low: Optional[float],
+    ref_high: Optional[float],
+) -> Optional[str]:
+    """Infer low/normal/high when a numeric value and at least one bound exist."""
+    if value_numeric is None or (ref_low is None and ref_high is None):
+        return None
+    if ref_low is not None and value_numeric < ref_low:
+        return "low"
+    if ref_high is not None and value_numeric > ref_high:
+        return "high"
+    return "normal"
 
 
 def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
@@ -498,6 +707,149 @@ def _run_mcp_tool(name: str, args: dict[str, Any]) -> tuple[str, bool]:
         if "error" in result:
             return str(result["error"]), True
         return json.dumps(result, indent=2), False
+
+    if name == "log_lab_results":
+        test_date = _validate_iso_date(args.get("test_date"))
+        sample_type = str(args.get("sample_type", "")).strip()
+        source_file = str(args.get("source_file", "") or "").strip()
+        source_drive_id = str(args.get("source_drive_id", "") or "").strip() or None
+        source_language_raw = args.get("source_language")
+        source_language = str(source_language_raw).strip().lower() if source_language_raw else None
+        raw_results = args.get("results")
+
+        if not test_date:
+            return "Invalid test_date. Expected YYYY-MM-DD.", True
+        if sample_type not in ALLOWED_SAMPLE_TYPES:
+            return f"Invalid sample_type. Must be one of {ALLOWED_SAMPLE_TYPES}.", True
+        if source_language is not None and source_language not in ALLOWED_SOURCE_LANGUAGES:
+            return f"Invalid source_language. Must be one of {ALLOWED_SOURCE_LANGUAGES}.", True
+        if not isinstance(raw_results, list) or not raw_results:
+            return "results must be a non-empty array of biomarker objects.", True
+
+        rows_to_upsert: list[dict[str, Any]] = []
+        for idx, item in enumerate(raw_results, start=1):
+            if not isinstance(item, dict):
+                return f"Result #{idx} must be an object.", True
+            marker_name = str(item.get("marker_name", "") or "").strip()
+            if not marker_name:
+                return f"Result #{idx} is missing marker_name.", True
+
+            try:
+                value_numeric = _parse_optional_float(item.get("value_numeric"))
+                ref_low = _parse_optional_float(item.get("ref_low"))
+                ref_high = _parse_optional_float(item.get("ref_high"))
+            except (TypeError, ValueError) as exc:
+                return f"Result #{idx} ({marker_name}) has invalid numeric value: {exc}", True
+
+            value_text_raw = item.get("value_text")
+            value_text = str(value_text_raw).strip() if value_text_raw is not None and str(value_text_raw).strip() else None
+            if value_numeric is None and value_text is None:
+                return f"Result #{idx} ({marker_name}) must include value_numeric or value_text.", True
+
+            flag_raw = item.get("flag")
+            flag = str(flag_raw).strip().lower() if flag_raw else None
+            if flag is not None and flag not in ALLOWED_LAB_FLAGS:
+                return f"Result #{idx} ({marker_name}) has invalid flag '{flag}'. Must be one of {ALLOWED_LAB_FLAGS}.", True
+            if flag is None:
+                flag = _infer_lab_flag(value_numeric, ref_low, ref_high)
+
+            rows_to_upsert.append(
+                {
+                    "test_date": test_date,
+                    "sample_type": sample_type,
+                    "panel": str(item.get("panel", "") or "").strip() or None,
+                    "marker_name": marker_name,
+                    "original_name": str(item.get("original_name", "") or "").strip() or None,
+                    "value_numeric": value_numeric,
+                    "value_text": value_text,
+                    "unit": str(item.get("unit", "") or "").strip() or None,
+                    "ref_low": ref_low,
+                    "ref_high": ref_high,
+                    "ref_text": str(item.get("ref_text", "") or "").strip() or None,
+                    "flag": flag,
+                    "source_language": source_language,
+                    "source_file": source_file,
+                    "source_drive_id": source_drive_id,
+                    "notes": str(item.get("notes", "") or "").strip() or None,
+                }
+            )
+
+        res = (
+            supabase.table("lab_results")
+            .upsert(rows_to_upsert, on_conflict="test_date,sample_type,marker_name,source_file")
+            .execute()
+        )
+        saved = res.data or rows_to_upsert
+        flagged_count = sum(1 for r in saved if r.get("flag") in ("low", "high", "abnormal"))
+        source_label = f" from '{source_file}'" if source_file else ""
+        return (
+            f"Saved {len(saved)} {sample_type.lower()} lab result(s) for {test_date}{source_label} "
+            f"({flagged_count} flagged outside normal range).",
+            False,
+        )
+
+    if name == "get_lab_results":
+        marker_filter = str(args.get("marker_name", "") or "").strip()
+        sample_type_raw = args.get("sample_type")
+        sample_type = str(sample_type_raw).strip() if sample_type_raw else None
+        start_date_raw = args.get("start_date")
+        end_date_raw = args.get("end_date")
+        flagged_only = bool(args.get("flagged_only", False))
+        try:
+            limit = max(1, min(500, int(args.get("limit", 100) or 100)))
+        except (TypeError, ValueError):
+            return "Invalid limit parameter.", True
+
+        if sample_type is not None and sample_type not in ALLOWED_SAMPLE_TYPES:
+            return f"Invalid sample_type. Must be one of {ALLOWED_SAMPLE_TYPES}.", True
+        start_date = _validate_iso_date(start_date_raw) if start_date_raw else None
+        end_date = _validate_iso_date(end_date_raw) if end_date_raw else None
+        if start_date_raw and not start_date:
+            return "Invalid start_date. Expected YYYY-MM-DD.", True
+        if end_date_raw and not end_date:
+            return "Invalid end_date. Expected YYYY-MM-DD.", True
+
+        query = supabase.table("lab_results").select("*")
+        if marker_filter:
+            query = query.ilike("marker_name", f"%{marker_filter}%")
+        if sample_type:
+            query = query.eq("sample_type", sample_type)
+        if start_date:
+            query = query.gte("test_date", start_date)
+        if end_date:
+            query = query.lte("test_date", end_date)
+        if flagged_only:
+            query = query.in_("flag", ["low", "high", "abnormal"])
+
+        res = (
+            query.order("test_date", desc=True)
+            .order("sample_type", desc=False)
+            .order("panel", desc=False)
+            .order("marker_name", desc=False)
+            .limit(limit)
+            .execute()
+        )
+        rows = res.data or []
+        return json.dumps({"count": len(rows), "results": rows}, indent=2, default=str), False
+
+    if name == "delete_lab_result":
+        result_id_raw = args.get("result_id")
+        source_file = str(args.get("source_file", "") or "").strip()
+
+        if result_id_raw is not None:
+            try:
+                result_id = int(result_id_raw)
+            except (TypeError, ValueError):
+                return "Invalid result_id.", True
+            supabase.table("lab_results").delete().eq("id", result_id).execute()
+            return f"Deleted lab result id={result_id}.", False
+
+        if source_file:
+            res = supabase.table("lab_results").delete().eq("source_file", source_file).execute()
+            deleted_count = len(res.data or [])
+            return f"Deleted {deleted_count} lab result(s) for source_file='{source_file}'.", False
+
+        return "Provide either result_id or source_file to delete.", True
 
     return f"Unknown tool: {name}", True
 
