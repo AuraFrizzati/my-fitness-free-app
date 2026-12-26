@@ -4,9 +4,11 @@ A free, personal, mobile-first calorie and macronutrient tracker designed to run
 
 ### What This App Does
 - **Daily Calorie & Macro Tracking:** Log meals (`Breakfast`, `Lunch`, `Dinner`, `Snack`) with calories, protein, carbs, and fat, and track progress against your daily calorie goal (`DAILY_CALORIE_TARGET`).
-- **Visual Insights:** Includes a **Macros Breakdown** SVG doughnut chart (`protein`, `carbs`, `fat` %) and a **Last 7 Days** calorie trend line chart with your weekly average.
-- **Garmin Connect Sync:** Pulls today's total and active calories burned from Garmin so you can see your **Net calories** (`eaten - burned`) and a dynamic deficit/surplus progress bar.
-- **Gemini App Integration (MCP):** Exposes an OAuth 2.0 + MCP server (`/mcp`) so you can tell the Gemini app on your phone *"Log 2 eggs and toast for breakfast"* or *"Analyze my nutrition patterns over the last 14 days"*.
+- **Canonical Food Reference Lookup (`food_reference`):** Stores verified nutrition entries with aliases and a source trust hierarchy (`label` > `usda` > `user` > `estimated`) so repeated foods always log with consistent calories and macros.
+- **Visual Insights & Trends (`/trends`):** Includes a **Macros Breakdown** SVG doughnut chart (`protein`, `carbs`, `fat` %) on the home view, plus a dedicated `/trends` page with 7-day and 30-day charts for nutrition (Protein/Calories toggle), sleep, and Garmin health metrics.
+- **Blood & Urine Lab Tests (`/labs`):** Tracks lab results extracted from Google Drive reports (PDFs, docs, or photos in English, Portuguese, or Italian), normalized to English markers with reference ranges, flags (`low`/`normal`/`high`/`abnormal`), and filterable views by sample type, panel, or marker.
+- **Garmin Connect Sync:** Pulls daily calories burned (total, active, resting), sleep, resting HR, HRV, Body Battery, steps, running distance, cycle tracking, VO2 max, fitness age, and body composition metrics into `daily_health_metrics` so you can see your **Net calories** (`eaten - burned`) and long-term trends.
+- **Gemini App Integration (MCP):** Exposes an OAuth 2.0 + MCP server (`/mcp`) so you can tell the Gemini app on your phone *"Log 2 eggs and toast for breakfast"*, *"Analyze my nutrition and sleep patterns over the last 30 days"*, or *"Extract all blood and urine test results in English and save them"*.
 - **Simple PIN Security:** Protected by `APP_PIN` both in the browser (`SessionMiddleware`) and when linking Gemini via OAuth 2.0 (PKCE).
 
 ---
@@ -16,11 +18,11 @@ A free, personal, mobile-first calorie and macronutrient tracker designed to run
 | Tool / Library | Role in the Project |
 | :--- | :--- |
 | **Python & FastAPI** | Web backend, HTML rendering, OAuth 2.0 (PKCE), and `/mcp` server (`app/main.py`, `app/mcp/server.py`, root `main.py` shim) |
-| **Jinja2, Tailwind CSS & SVG** | Mobile-friendly UI, PWA manifest, macro doughnut chart, and 7-day trend line chart (`templates/index.html`) |
-| **Supabase (PostgreSQL)** | Cloud database storing the `meals` table via the official `supabase` HTTPS Python client |
+| **Jinja2, Tailwind CSS & SVG** | Mobile-friendly UI, PWA manifest, macro doughnut chart, 7d/30d trends, and lab results views (`templates/index.html`, `templates/trends.html`, `templates/labs.html`) |
+| **Supabase (PostgreSQL)** | Cloud database storing `meals`, `daily_health_metrics`, `food_reference`, and `lab_results` via the official `supabase` HTTPS Python client |
 | **Render** | Free cloud ASGI hosting (`uvicorn`) with automatic deploys from GitHub |
-| **Garmin Connect (`garminconnect`)** | Reads today's total, active, and resting calories burned (`app/integrations/garmin.py`) |
-| **Gemini App (MCP Connector)** | Natural-language meal logging and multi-day diet/health pattern analysis |
+| **Garmin Connect (`garminconnect`)** | Reads daily burned calories, sleep, HR/HRV, Body Battery, steps, running, cycle, and body composition metrics (`app/integrations/garmin.py`, `scripts/backfill_garmin.py`) |
+| **Gemini App (MCP Connector)** | Natural-language meal logging, food reference lookup, health/nutrition history analysis, and lab report extraction |
 | **`itsdangerous` & `python-dotenv`** | Signed session cookies, stateless OAuth tokens, and `.env` configuration |
 
 ---
@@ -29,32 +31,38 @@ A free, personal, mobile-first calorie and macronutrient tracker designed to run
 
 ```mermaid
 flowchart LR
-    Phone["Phone Browser / PWA"] -->|"PIN Login & Meal Forms (HTTPS)"| App["FastAPI App on Render"]
-    Gemini["Gemini Mobile & Web App"] -->|"OAuth 2.0 PKCE + MCP (/mcp)"| App
-    App -->|"HTTPS API (sb_secret_...)"| DB[("Supabase Postgres: meals")]
+    Phone["Phone Browser / PWA"] -->|"PIN Login, /, /trends, /labs (HTTPS)"| App["FastAPI App on Render"]
+    Drive["Google Drive (Lab PDFs / Photos)"] -->|"Attached in Gemini"| Gemini["Gemini Mobile & Web App"]
+    Gemini -->|"OAuth 2.0 PKCE + MCP (/mcp)"| App
     App -->|"garminconnect (5-min cache)"| Garmin["Garmin Connect"]
+    Backfill["scripts/backfill_garmin.py"] -->|"Historical Sync"| Garmin
+    Backfill -->|"Upsert"| HealthDB
+    App -->|"HTTPS API (sb_secret_...)"| MealsDB[("Supabase: meals")]
+    App -->|"HTTPS API (sb_secret_...)"| FoodDB[("Supabase: food_reference")]
+    App -->|"HTTPS API (sb_secret_...)"| HealthDB[("Supabase: daily_health_metrics")]
+    App -->|"HTTPS API (sb_secret_...)"| LabsDB[("Supabase: lab_results")]
 ```
 
 ---
 
 ## 1. Manual Setup Steps
 
-### Step 1: Create the Database Table in Supabase
+### Step 1: Create the Database Tables in Supabase
 1. Log in to your [Supabase Dashboard](https://supabase.com/dashboard) and open your project.
 2. Go to **SQL Editor** → **New Query**.
-3. Copy the contents of [`schema.sql`](schema.sql) into the editor and click **Run**.
+3. Copy the contents of [`schema.sql`](schema.sql) into the editor and click **Run**. This creates all four tables: `meals`, `daily_health_metrics`, `food_reference`, and `lab_results`.
 
 ### Step 2: Configure Row Level Security (RLS)
 Because this app talks to Supabase **only from your Python backend** (never directly from the browser), you have two options:
 
 - **Recommended: Enable RLS + use a Secret key (`sb_secret_...`)**
-  1. [`schema.sql`](schema.sql) already enables RLS on `meals` and grants table/sequence permissions to `service_role`.
+  1. [`schema.sql`](schema.sql) already enables RLS on `meals`, `food_reference`, and `lab_results`, and grants table/sequence permissions to `service_role`.
   2. Do **not** add any public policies for the publishable (`sb_publishable_...`) key.
   3. In **Project Settings** → **API Keys** → **Publishable and secret API keys**, copy a **Secret key** (`sb_secret_...`, which replaces the legacy `service_role` key) for `SUPABASE_KEY`.
   - *Why:* A `sb_secret_...` key bypasses RLS on your Python backend (and is blocked by Supabase if ever sent from a browser), while RLS blocks any direct public/browser access using a `sb_publishable_...` key.
 
 - **Alternative (for quick testing only): Disable RLS + use a Publishable key (`sb_publishable_...`)**
-  - Leave RLS disabled on `meals` and use your **Publishable key** (`sb_publishable_...`, which replaces the legacy `anon` key). (If you enable RLS without adding a policy and use a publishable key, Supabase will block all reads and writes.)
+  - Leave RLS disabled on the tables and use your **Publishable key** (`sb_publishable_...`, which replaces the legacy `anon` key). (If you enable RLS without adding a policy and use a publishable key, Supabase will block all reads and writes.)
 
 ### Step 3: Set Up Your Local `.env` File
 1. Copy the example environment file:
