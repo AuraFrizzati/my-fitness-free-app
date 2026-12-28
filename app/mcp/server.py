@@ -437,6 +437,8 @@ MCP_TOOLS = [
             "Look up canonical calories and macros for a food in the personal "
             "food_reference table. Always call this before log_meal so repeated "
             "foods use consistent values (scale by serving size if needed)."
+            "If the food is not in the food_reference table add it by calling the"
+            "save_food_reference tool before completing your job."
         ),
         "inputSchema": {
             "type": "object",
